@@ -16,9 +16,7 @@
 
 入口：<https://home.console.aliyun.com/>。用户提出本项目的阿里云平台操作需求时，AI 助手可以在请求范围内通过浏览器查看资源、调整配置并执行运维操作；已明确授权的步骤无需重复确认。购买、付费开通、删除资源等操作仍需有对应的明确授权。
 
-优先使用 ego-browser，先读取其 skill 并运行 `ego-browser skill`，按当前版本指引连接浏览器，复用用户已有登录态。同一任务复用 task space，不把历史 space ID 当成固定入口；需要交还用户查看的结果页应按指引保留。登录失效、验证码或 MFA 时交给用户完成，不导出 Cookie 或索取长期凭证。
-
-本次会话已通过 ego-browser 打开控制台首页，页面没有跳转到登录页。登录态会变化，后续操作以实时页面为准。常用入口为 ECS 实例、云监控、ARMS 用户体验监控、日志服务 SLS；能进入控制台不代表这些产品已全部开通或完成接入。
+优先使用 ego-browser，先读取其 skill 并运行 `ego-browser skill`，按当前版本指引连接浏览器，复用用户已有登录态；同一任务复用 task space，不把历史 space ID 当成固定入口。登录失效、验证码或 MFA 时交给用户完成，不导出 Cookie 或索取长期凭证。常用入口为 ECS 实例、云监控、ARMS 用户体验监控、日志服务 SLS；能进入控制台不代表这些产品已全部开通或完成接入。
 
 ### 日常 SSH 登录
 
@@ -45,8 +43,6 @@ ssh aliyun
 ```bash
 ssh -i ~/.ssh/aliyun-ecs-key -p 22 xun@47.93.255.237
 ```
-
-本次会话使用 `ssh -o BatchMode=yes -o ConnectTimeout=10 aliyun 'hostname; id -un; pwd'` 实际连接成功，返回用户 `xun`、目录 `/home/xun`。这验证了本机当前的免交互连接能力，不保证其他工作站或未来的网络、密钥状态。
 
 GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完整 SHA>`，不能用作日常交互式 SSH。日常管理使用上面的本机密钥。私钥内容、密码、Cookie、临时令牌和完整私有环境配置不得写入仓库或日志。
 
@@ -142,7 +138,7 @@ ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路
 | :-------------------------- | :---------------- | :-------------------------------------------------------------------------- |
 | 每 5 分钟                   | `boguan-health`   | 本地 + 公网首页和搜索；本地故障重启 Web，边缘故障重启 Caddy；全部恢复才成功 |
 | 每天 03:30                  | `boguan-backup`   | SQLite 在线快照、完整性/外键/FTS 校验、gzip + SHA256                        |
-| 每天 03:45（配置后启用）    | `boguan-offsite`  | 最新快照上传 OSS，再下载、校验并恢复验证                                    |
+| 每天 03:45                  | `boguan-offsite`  | 最新快照上传 OSS，再下载、校验并恢复验证                                    |
 | 每天 04:30，最多抖动 5 分钟 | `boguan-daily`    | 抓取、对账清理、完整性检查、构建、切换、HTTP 校验                           |
 | 每小时                      | `boguan-watchdog` | 磁盘低于 2 GiB/使用超过 85%、备份/抓取超过 36 小时、源被阻止等异常          |
 | 每小时第 7/22/37/52 分钟    | GitHub Actions    | ECS 之外请求 HTTPS 首页和搜索，失败记录为工作流失败                         |
@@ -157,7 +153,6 @@ ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路
 当前采用云监控自定义事件，沿用阿里云现有的“报警”联系人组。服务器设置：
 
 ```ini
-BOGUAN_ALERT_FORMAT=cloudmonitor
 BOGUAN_CMS_GROUP_ID=247878023
 BOGUAN_CMS_REGION=cn-beijing
 BOGUAN_RAM_ROLE=boguan-ops
@@ -171,16 +166,17 @@ python3 -m venv /home/xun/ops-python
 ```
 
 Ubuntu 缺少 venv 时先安装 `python3-venv`。`bootstrap.sh` 只安装脚本和依赖清单，不隐式联网安装 SDK。
+`notify.py` 启动时自行切换到该虚拟环境的解释器；SDK 缺失或上报失败时通知任务明确失败，不伪装已发送。
 通知脚本显式使用实例角色、强制 IMDSv2，不使用长期 AK，也不回退默认凭证链。Web 单元通过
-`IPAddressDeny=100.100.100.200/32` 禁止访问实例元数据；需确认宿主机支持 systemd 的 cgroup/BPF IP 过滤。
+`IPAddressDeny=100.100.100.200/32` 禁止访问实例元数据；宿主机隔离测试已验证拦截生效。
 
 云监控需先收到一次 `BoguanTaskFailed` 事件，再通过 `PutCustomEventRule` 创建规则：应用分组与配置一致、
 事件名 `BoguanTaskFailed`、Period `60`、Threshold `1`、Level `WARN`、ContactGroups 为现有联系人组。
 规则返回的真实 ID 以 `DescribeMetricRuleList(GroupId=...)` 为准（`EventFlow_...`），不等于传入的 RuleId。
 检查规则启用、事件维度、联系人组和生效时间；API 接收事件、事件入库、规则触发及人收到通知分别验收。
 
-保留 `generic`、飞书、钉钉、企业微信、Slack 文本 webhook 选项，通过 HTTPS `BOGUAN_ALERT_WEBHOOK` 配置；
-需要签名校验的机器人需另行适配。只发送主机、单元名与退出状态，不携带日志、数据库内容或凭证。
+告警只实现云监控自定义事件一种通道（`BOGUAN_ALERT_FORMAT` 与 webhook 选项已移除，历史实现可从
+Git 历史找回）。只发送主机、单元名与退出状态，不携带日志、数据库内容或凭证。
 只有平台确认接收才记录时间，按单元抑制重复一小时；这不等同于接收人已收到。
 
 ```bash
@@ -208,7 +204,9 @@ sudo install -m 640 -o root -g xun deploy/ossutilconfig.example /etc/boguan/ossu
 ```
 
 实例角色 provider 的配置值为 `Ali-EcsRamRole`；北京内网 endpoint 只适用于同地域 ECS。
-新实例恢复时先绑定并授权角色，再下载快照。角色信任 ECS，不授予角色管理或策略管理权限。 4. 手动执行并验证，再开启 timer：
+新实例恢复时先绑定并授权角色，再下载快照。角色信任 ECS，不授予角色管理或策略管理权限。
+
+4. 手动执行并验证，再开启 timer：
 
 ```bash
 sudo systemctl start boguan-backup
@@ -276,13 +274,14 @@ python3 deploy/ops/test_ops.py
 
 ## 运维验收清单
 
-实际检查、应用恢复演练结果和待完成依赖见 [验收记录](ACCEPTANCE.md)。2026-11-27 的控制台资源盘点、免费权益、收费边界及待决策项见 [阿里云配置与权益检查](CLOUD-REVIEW.md)。
+验收状态与待办明细见 [验收记录](ACCEPTANCE.md)；阿里云资源、费用与到期事项见 [阿里云配置与权益检查](CLOUD-REVIEW.md)。
 
-- [ ] 已合并代码、外部探测工作流执行成功，配置了失败通知接收方式。
-- [ ] 云监控事件触发通知，接收人确认；不能仅凭 API 200 判断人已收到。
-- [x] OSS 上传、下载、SHA256 与恢复验证成功，异地 timer 已启用。
+- [x] 自动部署：常规改动经 Actions 上线并通过验证；人工升级类变更在 SSH 会话内拒绝且不触发服务器告警（2026-11-29 真实拒绝复核）。
+- [x] 云监控告警端到端送达：2026-11-28 真实故障告警由接收人确认并处理。
+- [x] OSS 上传、下载、SHA256 与恢复验证成功，异地 timer 首个自然日执行成功。
+- [x] 首个自然日的备份、异地同步、抓取发布均成功（2026-11-28）。
+- [ ] GitHub Actions 失败通知的接收方式确认：外部探测尚未真实失败，该通道未演练。
 - [ ] 在新实例完成一次整机恢复并记录耗时，再承诺 RTO。
-- [ ] 首个自然日的备份、异地同步、抓取发布均成功。
 - [ ] 域名到期、ECS 续费、云监控告警联系人与规则在控制台确认。
 
 备案号由 `src/lib/site.ts` 维护；canonical、RSS、sitemap 跟随 `astro.config.mjs` 的域名配置。
