@@ -15,21 +15,12 @@ if ! bun apps/crawler/src/cli.ts --mode=incremental; then
   log '抓取失败：继续校验已有数据，本次任务最终返回失败供告警'
 fi
 
-log 'db check --fix --prune'
-bun apps/ops/src/check.ts --fix --prune
-verify_database "$BOGUAN_DB"
-# PARTIAL/FAILED 不能因 CLI 返回 0 而被日常任务吞掉。
-if ! python3 - "$BOGUAN_DB" <<'PY'
-from pathlib import Path
-import sqlite3
-import sys
-with sqlite3.connect(Path(sys.argv[1]).resolve().as_uri() + '?mode=ro', uri=True) as db:
-    row = db.execute('SELECT status FROM crawl_jobs ORDER BY id DESC LIMIT 1').fetchone()
-    if not row or row[0] != 'ok':
-        sys.exit('最近抓取批次不是 ok')
-PY
-then
+log 'db check --fix --prune --strict'
+# --strict 要求最近抓取批次为 ok；失败仍继续发布已有数据，由 publish.sh 的
+# verify_database 拦截数据库异常，本任务最终以失败退出供 OnFailure 告警。
+if ! bun apps/ops/src/check.ts --fix --prune --strict; then
   CRAWL_FAILED=1
+  log '抓取批次未通过或数据校验失败：继续发布已有数据，任务最终返回失败'
 fi
 
 sqlite3 -cmd '.timeout 5000' "$BOGUAN_DB" 'PRAGMA wal_checkpoint(PASSIVE);'

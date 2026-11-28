@@ -3,7 +3,6 @@
 from pathlib import Path
 import fcntl
 import importlib.util
-import json
 import os
 import shutil
 import sqlite3
@@ -46,7 +45,12 @@ bun() {
     return 0
   fi
   if [[ ${SCENARIO:-} == crawl-fails && $* == *crawler* ]]; then return 1; fi
-  if [[ ${SCENARIO:-} == check-fails && $* == *check.ts* ]]; then return 1; fi
+  if [[ $* == *check.ts* ]]; then
+    local status
+    status=$(sqlite3 "$BOGUAN_DB" 'select status from crawl_jobs order by id desc limit 1' 2>/dev/null || true)
+    [[ $status == ok ]] || return 1
+    return 0
+  fi
   return 0
 }
 export -f curl sudo sleep git bun
@@ -181,11 +185,15 @@ class OpsTests(unittest.TestCase):
         self.assertIn('published and verified', result.stdout)
         self.assertNotEqual(os.readlink(self.app / 'dist'), 'releases/old')
 
-    def test_failed_database_check_blocks_daily_publication(self):
-        result = self.run_script('daily.sh', scenario='check-fails')
+    @unittest.skipUnless(shutil.which('sqlite3'), '需要 sqlite3 CLI')
+    def test_inconsistent_database_blocks_daily_publication(self):
+        with sqlite3.connect(self.database) as db:
+            db.execute("INSERT INTO posts VALUES(2)")
+        result = self.run_script('daily.sh')
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(os.readlink(self.app / 'dist'), 'releases/old')
         self.assertEqual(self.restarts(), '')
+        self.assertNotIn('published and verified', result.stdout)
 
     @unittest.skipUnless(shutil.which('sqlite3'), '需要 sqlite3 CLI')
     def test_partial_crawl_is_not_reported_as_success(self):
@@ -195,36 +203,24 @@ class OpsTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('published and verified', result.stdout)
 
-    def test_notification_requires_platform_confirmation(self):
+    def test_missing_cloudmonitor_config_fails_without_marker(self):
         spec = importlib.util.spec_from_file_location('ops_notify', OPS / 'notify.py')
         notify = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(notify)
-        environment = dict(self.env, BOGUAN_ALERT_WEBHOOK='https://example.invalid/webhook',
-                           BOGUAN_ALERT_FORMAT='feishu')
-        response = mock.MagicMock()
-        response.__enter__.return_value.read.return_value = b'{"code":1}'
+        environment = dict(self.env, BOGUAN_CMS_GROUP_ID='', BOGUAN_CMS_REGION='', BOGUAN_RAM_ROLE='')
         with mock.patch.dict(os.environ, environment, clear=True), \
                 mock.patch.object(notify.sys, 'argv', ['notify.py', 'boguan-health.service']), \
-                mock.patch.object(notify.subprocess, 'run') as command, \
-                mock.patch.object(notify.urllib.request, 'urlopen', return_value=response) as request:
-            command.return_value.stdout = 'Result=exit-code'
+                mock.patch.object(notify.subprocess, 'run') as command:
+            command.return_value.stdout = 'Result=exit-code\nExecMainStatus=1'
             with self.assertRaises(SystemExit):
                 notify.main()
             self.assertFalse((self.app / '.ops/alerts/boguan-health.service').exists())
-            response.__enter__.return_value.read.return_value = b'{"code":0}'
-            notify.main()
-            self.assertTrue((self.app / '.ops/alerts/boguan-health.service').exists())
-            payload = json.loads(request.call_args.args[0].data)
-            self.assertEqual(payload['msg_type'], 'text')
-            self.assertIn('boguan-health.service', payload['content']['text'])
-            notify.main()
-            self.assertEqual(request.call_count, 2)
 
     def test_cloudmonitor_rejection_does_not_throttle_next_attempt(self):
         spec = importlib.util.spec_from_file_location('ops_notify', OPS / 'notify.py')
         notify = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(notify)
-        environment = dict(self.env, BOGUAN_ALERT_FORMAT='cloudmonitor')
+        environment = dict(self.env)
         with mock.patch.dict(os.environ, environment, clear=True), \
                 mock.patch.object(notify.sys, 'argv', ['notify.py', 'boguan-health.service']), \
                 mock.patch.object(notify.subprocess, 'run') as command, \
