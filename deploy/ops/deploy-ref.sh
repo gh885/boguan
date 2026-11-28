@@ -3,6 +3,8 @@
 set -euo pipefail
 umask 022
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
+# 共享依赖、数据库结构及有权限的配置无法随产物回滚，必须人工升级。
+MANUAL_UPGRADE_PATHS=(package.json bun.lock bun.lockb bunfig.toml .npmrc patches/ packages/database/ deploy/ops/ deploy/systemd/ deploy/Caddyfile deploy/ops.env.example deploy/ossutilconfig.example)
 if [[ ${1:-} == --ssh ]]; then
   [[ ${SSH_ORIGINAL_COMMAND:-} =~ ^deploy\ ([0-9a-f]{40})$ ]] || { log '只接受 deploy <完整 SHA>'; exit 1; }
   TARGET=${BASH_REMATCH[1]}
@@ -18,6 +20,15 @@ if [[ ${1:-} == --ssh ]]; then
   git bundle verify "$UPLOAD" >/dev/null 2>&1
   [[ $(git bundle list-heads "$UPLOAD" HEAD) == "$TARGET HEAD" ]] || { log '代码包与提交不符'; exit 1; }
   mv "$UPLOAD" "$APP/.ops/incoming/$TARGET.bundle"
+  # 人工升级类变更在 SSH 会话内拒绝：CI 失败即通知提交人，发布单元不失败、不触发服务器告警。
+  PREVIOUS=$(git rev-parse HEAD)
+  git fetch --quiet "$APP/.ops/incoming/$TARGET.bundle" HEAD
+  [[ $(git rev-parse FETCH_HEAD) == "$TARGET" ]] || { log '代码包与提交不符'; exit 1; }
+  if ! git diff --quiet "$PREVIOUS" "$TARGET" -- "${MANUAL_UPGRADE_PATHS[@]}"; then
+    rm -f -- "$APP/.ops/incoming/$TARGET.bundle"
+    log '依赖、迁移或运维配置变化，需要人工升级；运行版本未改变'
+    exit 1
+  fi
   # systemd 独立管理发布；接收完成后 SSH 断开不会打断切换或回滚。
   if systemctl is-failed --quiet "$UNIT"; then
     sudo -n /usr/bin/systemctl reset-failed "$UNIT"
@@ -44,8 +55,9 @@ git fetch --quiet "$BUNDLE" HEAD
 rm -f -- "$BUNDLE"
 PREVIOUS=$(git rev-parse HEAD)
 git merge-base --is-ancestor "$PREVIOUS" "$TARGET" || { log '拒绝自动降级或分叉'; exit 1; }
-# 共享依赖、数据库结构及有权限的配置无法随产物回滚，必须人工升级。
-if ! git diff --quiet "$PREVIOUS" "$TARGET" -- package.json bun.lock bun.lockb bunfig.toml .npmrc patches/ packages/database/ deploy/ops/ deploy/systemd/ deploy/Caddyfile deploy/ops.env.example deploy/ossutilconfig.example; then
+# 共享依赖、数据库结构及有权限的配置无法随产物回滚，必须人工升级；
+# 常规部署已在 SSH 会话内预检，这里兜底防绕过。
+if ! git diff --quiet "$PREVIOUS" "$TARGET" -- "${MANUAL_UPGRADE_PATHS[@]}"; then
   log '依赖、迁移或运维配置变化，需要人工升级；运行版本未改变'
   exit 1
 fi

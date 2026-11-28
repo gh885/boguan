@@ -128,7 +128,8 @@ GitHub 不使用 fixture 产物部署，服务器按真实数据库构建，避�
 
 常规页面、组件、业务逻辑与文档改动可自动上线。依赖清单、锁文件、数据库 schema/迁移、
 运维脚本、systemd 或 Caddy/私有配置模板变化会明确停止，需按上方人工升级步骤处理后再启用发布；
-不会自动执行数据库迁移。升级期间可设 `BOGUAN_DEPLOY_ENABLED=false` 暂停新的部署 job。
+不会自动执行数据库迁移。这类拒绝在 SSH 会话内完成，只让 CI 失败，不启动发布单元，也不触发服务器告警。
+升级期间可设 `BOGUAN_DEPLOY_ENABLED=false` 暂停新的部署 job。
 SSH 连接故障时应先检查服务日志和 `dist/REVISION`，因为服务器上的发布仍可能继续执行。
 ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路；提交历史随 bundle 一同传输。
 自动化仍需 GitHub runner 能通过 SSH 连接 ECS，连接失败时工作流明确失败。
