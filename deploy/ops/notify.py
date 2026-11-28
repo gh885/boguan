@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""systemd OnFailure 通知；实例角色认证或环境中的 webhook，不记录凭证。"""
+"""systemd OnFailure 通知；显式使用 IMDSv2 实例角色上报云监控自定义事件，不记录凭证。
+
+启动时切换到 /home/xun/ops-python 的官方 SDK 虚拟环境；缺失时用当前解释器明确失败。
+"""
 import datetime
 import json
 import os
@@ -9,8 +12,8 @@ import socket
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
+
+VENV_PYTHON = Path("/home/xun/ops-python/bin/python")
 
 
 def publish_cloudmonitor(unit: str, message: str) -> None:
@@ -55,10 +58,6 @@ def main() -> None:
     unit = sys.argv[1] if len(sys.argv) == 2 else "boguan-unknown.service"
     if not re.fullmatch(r"boguan-[a-zA-Z0-9@_.-]+", unit):
         sys.exit("非法 unit 名称")
-    kind = os.environ.get("BOGUAN_ALERT_FORMAT", "generic")
-    endpoint = os.environ.get("BOGUAN_ALERT_WEBHOOK", "")
-    if kind != "cloudmonitor" and not endpoint.startswith("https://"):
-        sys.exit("未配置 HTTPS BOGUAN_ALERT_WEBHOOK；告警尚未接通")
     state = Path(os.environ.get("BOGUAN_APP", "/home/xun/boguan")) / ".ops" / "alerts"
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     marker = state / unit
@@ -70,41 +69,16 @@ def main() -> None:
         capture_output=True, text=True, timeout=10, check=True,
     ).stdout.strip()
     message = f"博观运维告警\n主机: {socket.gethostname()}\n单元: {unit}\n{details}\n请检查 journalctl -u {unit}"
-    if kind == "cloudmonitor":
-        publish_cloudmonitor(unit, message)
-        marker.touch(mode=0o600)
-        print(f"{unit}: 云监控已接收自定义事件；通知送达需查报警历史并由接收人确认")
-        return
-    if kind == "feishu":
-        payload = {"msg_type": "text", "content": {"text": message}}
-    elif kind in ("dingtalk", "wecom"):
-        payload = {"msgtype": "text", "text": {"content": message}}
-    elif kind == "slack":
-        payload = {"text": message}
-    elif kind == "generic":
-        payload = {"service": "boguan", "unit": unit, "text": message}
-    else:
-        sys.exit("不支持的 BOGUAN_ALERT_FORMAT")
-    request = urllib.request.Request(
-        endpoint, data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "User-Agent": "boguan-ops/1"}, method="POST",
-    )
-    # 不自动重试 POST；HTTP 或服务端业务错误保留失败状态，下一次故障可以重试。
-    try:
-        with urllib.request.urlopen(request, timeout=15) as response:
-            data = response.read(65536)
-        if kind in ("feishu", "dingtalk", "wecom"):
-            result = json.loads(data)
-            code = result.get("code", result.get("errcode", -1))
-            if code != 0:
-                sys.exit("通知平台返回业务错误；未记录送达")
-        elif kind == "slack" and data.strip() != b"ok":
-            sys.exit("Slack 未确认送达")
-    except (urllib.error.URLError, TimeoutError, ValueError):
-        sys.exit("通知请求失败；请检查网络和 webhook 配置")
+    publish_cloudmonitor(unit, message)
     marker.touch(mode=0o600)
-    print(f"{unit}: 通知平台已确认接收")
+    print(f"{unit}: 云监控已接收自定义事件；通知送达需查报警历史并由接收人确认")
 
 
 if __name__ == "__main__":
+    # venv 解释器是指向系统 Python 的符号链接，不能用 resolve() 比较，否则永不相等或误判。
+    if VENV_PYTHON.is_file() and Path(sys.executable) != VENV_PYTHON:
+        try:
+            os.execv(VENV_PYTHON, [str(VENV_PYTHON), str(Path(__file__).resolve()), *sys.argv[1:]])
+        except OSError:
+            pass
     main()

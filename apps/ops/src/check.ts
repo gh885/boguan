@@ -14,6 +14,7 @@ const bodies = openBodyStore();
 const flags = new Set(process.argv.slice(2).filter((arg) => arg.startsWith("--")));
 const fix = flags.has("--fix");
 const prune = flags.has("--prune");
+const strict = flags.has("--strict");
 
 const db = openDatabase();
 const issues: string[] = [];
@@ -109,10 +110,17 @@ if (prune) {
   );
 }
 
+const lastBatchNotOk = strict && (!lastJob || lastJob.status !== "ok");
+
 if (issues.length > 0) {
   console.log(`\n有 ${issues.length} 项需要注意：`);
   for (const issue of issues) console.log(`  - ${issue}`);
   if (!fix && !prune) process.exitCode = 1;
-} else {
+} else if (!lastBatchNotOk) {
   console.log("\n一切正常。");
+}
+
+if (lastBatchNotOk) {
+  console.log("\n最近抓取批次不是 ok，本次任务按失败处理");
+  process.exitCode = 1;
 }
