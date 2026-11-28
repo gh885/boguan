@@ -19,6 +19,8 @@ fi
 sudo install -d -m 755 /home/xun/ops
 sudo install -m 755 "$DEPLOY_DIR"/ops/*.sh /home/xun/ops/
 sudo install -m 644 "$DEPLOY_DIR"/ops/*.py "$DEPLOY_DIR"/ops/requirements.txt /home/xun/ops/
+# notify.sh 已并入 notify.py（脚本自行切换到 SDK 虚拟环境解释器）；清理旧服务器上的残留文件。
+sudo rm -f /home/xun/ops/notify.sh
 sudo install -m 644 "$DEPLOY_DIR"/systemd/*.service "$DEPLOY_DIR"/systemd/*.timer /etc/systemd/system/
 # 只有本项目白名单；不改动服务器上其它项目或管理员的 sudo 规则。
 TEMP=$(mktemp)
