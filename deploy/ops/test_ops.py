@@ -344,6 +344,15 @@ export -f git
         result = self.run_script(ops / 'deploy-ref.sh', '--ssh')
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.restarts(), '')
+        self.env['SSH_ORIGINAL_COMMAND'] = 'deploy ' + target
+        result = subprocess.run(
+            ['bash', str(ops / 'deploy-ref.sh'), '--ssh'], input='',
+            env=dict(self.env, SCENARIO='sensitive-change'), capture_output=True, text=True, timeout=15,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('需要人工升级', result.stdout)
+        self.assertEqual(self.restarts(), '')
+        self.assertFalse((self.app / f'.ops/incoming/{target}.bundle').exists())
         result = self.run_script(ops / 'deploy-ref.sh', old_revision)
         self.assertNotEqual(result.returncode, 0)
         incoming = self.app / '.ops/incoming'
