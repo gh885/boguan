@@ -51,6 +51,13 @@ class DeployPolicyTests(unittest.TestCase):
         result = self.classify()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_deploy_documentation_is_automatic(self):
+        for path in ["deploy/README.md", "deploy/ACCEPTANCE.md", "deploy/CLOUD-REVIEW.md"]:
+            self.write(path, "changed\n")
+        self.commit("deploy docs")
+        result = self.classify()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_additive_nullable_column_migration_is_automatic(self):
         self.add_migration("packages/database/drizzle/0001_add_note.sql", "ALTER TABLE posts ADD note text;\n")
         self.commit("add column")
