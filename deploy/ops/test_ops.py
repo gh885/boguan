@@ -34,8 +34,12 @@ sudo() {
   touch "$APP/.ops/restarted-$unit"
 }
 sleep() { :; }
-git() { printf 'test-revision\n'; }
+git() {
+  if [[ $1 == archive ]]; then tar -cf - -C "$APP" package.json; else printf 'test-revision\n'; fi
+}
+node() { :; }
 bun() {
+  if [[ $1 == install ]]; then return 0; fi
   if [[ $* == *"apps/web"* && $* == *"build"* ]]; then
     [[ ${SCENARIO:-} != build-fails ]] || return 1
     [[ $BOGUAN_OUT_DIR == /* ]] || { echo "BOGUAN_OUT_DIR 必须是绝对路径：$BOGUAN_OUT_DIR" >&2; return 1; }
@@ -45,6 +49,13 @@ bun() {
     return 0
   fi
   if [[ ${SCENARIO:-} == crawl-fails && $* == *crawler* ]]; then return 1; fi
+  if [[ $* == *init.ts* ]]; then
+    local n
+    n=$(($(cat "$APP/.ops/init-calls" 2>/dev/null || echo 0) + 1))
+    echo "$n" > "$APP/.ops/init-calls"
+    [[ ${SCENARIO:-} != migration-fails || $n -lt 3 ]] || return 1
+    return 0
+  fi
   if [[ $* == *check.ts* ]]; then
     local status
     status=$(sqlite3 "$BOGUAN_DB" 'select status from crawl_jobs order by id desc limit 1' 2>/dev/null || true)
@@ -66,10 +77,13 @@ class OpsTests(unittest.TestCase):
         for directory in [".ops", "data", "releases/old/server", "releases/old/client", "node_modules/.bin"]:
             (self.app / directory).mkdir(parents=True, exist_ok=True)
         (self.app / "dist").symlink_to("releases/old", target_is_directory=True)
+        (self.app / "package.json").write_text('{"name":"ops-test"}\n')
         self.mocks = self.root / "mocks.sh"
         self.mocks.write_text(MOCKS)
         self.env = dict(os.environ, BOGUAN_APP=str(self.app), BASH_ENV=str(self.mocks),
                         BOGUAN_READY_ATTEMPTS="1", BOGUAN_READY_DELAY="0")
+        for key in [name for name in self.env if name.startswith("GITHUB_")]:
+            self.env.pop(key)
         self.database = self.app / "data/boguan.db"
         with sqlite3.connect(self.database) as db:
             db.executescript("""
@@ -177,6 +191,31 @@ class OpsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0)
         self.assertEqual(self.restarts(), '')
         self.assertIn('发布中', result.stdout)
+
+    @unittest.skipUnless(shutil.which('sqlite3'), '需要 sqlite3 CLI')
+    def test_migration_preflight_keeps_single_verified_backup(self):
+        self.env['BOGUAN_BACKUP_DIR'] = str(self.root / 'premig')
+        result = self.run_script('migrate-safe.sh')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        premig = self.root / 'premig' / 'pre-migration'
+        backups = list(premig.glob('boguan-pre-migration-*.db.gz'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].stat().st_mode & 0o777, 0o600)
+        self.assertTrue((premig / (backups[0].name + '.sha256')).exists())
+        self.assertNotIn('CRITICAL', result.stdout)
+        self.assertEqual((self.app / '.ops/init-calls').read_text().strip(), '3')
+
+    @unittest.skipUnless(shutil.which('sqlite3'), '需要 sqlite3 CLI')
+    def test_failed_migration_restores_verified_database(self):
+        self.env['BOGUAN_BACKUP_DIR'] = str(self.root / 'premig')
+        result = self.run_script('migrate-safe.sh', scenario='migration-fails')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('CRITICAL: migration failed', result.stdout)
+        self.assertIn('stop boguan-web', self.restarts())
+        self.assertIn('start boguan-web', self.restarts())
+        self.assertIn('verified database restore complete', result.stdout)
+        with sqlite3.connect(self.database) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM posts').fetchone()[0], 1)
 
     @unittest.skipUnless(shutil.which('sqlite3'), '需要 sqlite3 CLI')
     def test_crawl_failure_can_publish_but_task_stays_failed(self):
@@ -297,7 +336,8 @@ export -f systemctl
         result = subprocess.run(['bash', str(OPS / 'deploy-ref.sh'), '--ssh'],
                                 input=bundle.read_bytes(), env=self.env, capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual((self.app / f'.ops/incoming/{revision}.bundle').read_bytes(), bundle.read_bytes())
+        # bundle 交由发布单元消费；单元被 mock 时接收方不得删除它，SSH 断开不能打断发布。
+        self.assertTrue((self.app / f'.ops/incoming/{revision}.bundle').exists())
         self.assertIn('start boguan-deploy@' + revision + '.service', self.restarts())
         self.assertNotIn('reset-failed', self.restarts())
 
@@ -306,7 +346,7 @@ export -f systemctl
         (self.app / 'dist/REVISION').write_text(old_revision + '\n')
         ops = self.root / 'deploy-ops'
         ops.mkdir()
-        for name in ['deploy-ref.sh', 'lib.sh']:
+        for name in ['deploy-ref.sh', 'deploy-policy.py', 'lib.sh']:
             shutil.copy2(OPS / name, ops / name)
         (ops / 'backup.sh').write_text('#!/usr/bin/env bash\necho backup >> "$BOGUAN_APP/.ops/steps"\n')
         (ops / 'publish.sh').write_text('''#!/usr/bin/env bash
@@ -316,10 +356,24 @@ echo publish >> "$BOGUAN_APP/.ops/steps"
 printf '%s\\n' bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb > "$BOGUAN_APP/dist/REVISION"
 ''')
         mocks = self.root / 'deploy-mocks.sh'
+        (ops / 'deploy-policy.py').write_text('''#!/usr/bin/env python3
+import os
+import sys
+if os.environ.get("SCENARIO") == "sensitive-change":
+    print("MANUAL simulated sensitive change")
+    raise SystemExit(1)
+''')
         mocks.write_text(MOCKS + r'''
+python3() {
+  if [[ $1 == *deploy-policy.py ]]; then
+    [[ ${SCENARIO:-} != sensitive-change ]] || { echo 'MANUAL simulated sensitive change'; return 1; }
+    return 0
+  fi
+  command python3 "$@"
+}
 git() {
   case "$1" in
-    status|fetch|merge-base) return 0 ;;
+    status|fetch|merge-base|cat-file) return 0 ;;
     bundle)
       if [[ $2 == list-heads ]]; then printf '%s HEAD\n' bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi ;;
     rev-parse)
@@ -346,7 +400,7 @@ export -f git
             env=dict(self.env, SCENARIO='sensitive-change'), capture_output=True, text=True, timeout=15,
         )
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('需要人工升级', result.stdout)
+        self.assertIn('需人工审批', result.stdout)
         self.assertEqual(self.restarts(), '')
         self.assertFalse((self.app / f'.ops/incoming/{target}.bundle').exists())
         result = self.run_script(ops / 'deploy-ref.sh', old_revision)

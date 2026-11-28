@@ -1,1 +1,1 @@
-vp staged
+vp staged --hide-partially-staged

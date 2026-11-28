@@ -92,17 +92,25 @@ sudo systemctl reload caddy
 `bootstrap.sh` 幂等安装脚本、systemd 单元、项目专用 sudo 白名单与账号；保留数据、私有配置，
 将首次实体 `dist` 迁入 releases，并启动基础定时器。它不修改其它项目和管理员的 sudo 规则。
 
-代码更新经 PR 与 CI 后，检出明确的提交，安装锁定依赖，再执行：
+代码更新经 PR 与 CI 后，普通应用、数据库查询和已批准的低风险运维检查脚本由 Actions 按完整 SHA 自动发布。
+部署侧策略在发布锁内重新检查差异；过期、分叉、依赖清单、迁移控制机制、部署接收器、systemd、Caddy、私有配置及未知高风险路径不得越过策略。
 
-```bash
-cd /home/xun/boguan
-bun install --frozen-lockfile
-bash deploy/ops/bootstrap.sh
-bash /home/xun/ops/publish.sh
-```
+CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月提出升级 PR。部署 Action 使用只读 `GITHUB_TOKEN`、受限 SSH 密钥与严格 known_hosts 校验；部署并发不取消在途发布。需要改变 CI/CD 本身、部署入口或人工升级范围时，先通过人工审查和服务器 `bootstrap.sh` 安装，不由候选发布代码自行批准。
 
-脚本路径、账号和 systemd 单元是当前单机的固定约定。更新期间避免手动运行第二个抓取或迁移。
-`publish.sh` 和每日任务、探活使用同一把文件锁；它不会自动 `git pull` 或安装依赖。
+### 自动兼容迁移
+
+只有新建、登记在 Drizzle journal、且 SQL 仅为 nullable 或常量默认值 `ADD COLUMN` 的迁移允许自动执行。修改/删除/重命名历史迁移、其它 SQL、schema 无对应已登记迁移、迁移机制变化或混合特权变更都会被拒绝。自动迁移仅是兼容性候选，不承诺数据库降级：部署前保存经 SQLite 检查、gzip 与 SHA256 校验的预迁移快照；先在隔离副本执行迁移两次并校验，再执行线上迁移。
+
+迁移后由尚在运行的旧 release 完成本地首页与搜索探测，之后新应用构建、切换并通过本地/公网探活。旧应用探测失败时，脚本保留迁移备份，恢复数据库和旧 release，再验证旧服务；任何恢复步骤失败都会明确报 CRITICAL 并保留快照供人工处理。应用失败回滚不等同于迁移回滚。
+
+依赖清单和 workspace 包依赖可随普通发布自动升级：发布脚本从目标 SHA 的 Git archive 创建独立 release 源码副本，在该副本执行 frozen-lockfile 安装，并验证 `better-sqlite3` 与 `@node-rs/jieba` 可在 Linux 原生加载；构建产物、源码和 node_modules 都留在同一版本目录，旧版本依赖不被改写，失败时切回旧 release。只有 release 安装、原生加载、构建和探活全通过才完成切换。不得从共享工作区安装或提前替换当前依赖。
+自动升级依赖后，Web 以 release 内依赖运行；抓取、`check.ts` 等日常命令仍用仓库根的共享 node_modules，直到下一次人工升级执行 `bun install` 对齐锁文件。已安装的旧依赖通常仍能运行新代码；若新代码引入了新依赖，daily 会明确失败并触发告警，按人工升级步骤处理。
+
+破坏性迁移、未通过安全分类的 SQL、迁移执行机制、systemd、sudoers、Caddy、私有配置与部署接收器变更仍需人工审批。不得通过提升部署账号通用 sudo 权限来绕过分类。
+
+首次启用新版部署策略时，先在服务器从经审查提交检出代码、执行 `bash deploy/ops/bootstrap.sh` 安装新的 `deploy-policy.py` / `migrate-safe.sh`，确认服务与计时器正常，再设置 `BOGUAN_DEPLOY_ENABLED=true`。策略拒绝会令 Actions 部署 job 失败、生产版本保持不变；先看 Actions 输出中的具体 `MANUAL` 路径，再走人工升级步骤。暂停自动发布可设 `BOGUAN_DEPLOY_ENABLED=false`；重新启用前确认没有部署单元在运行且 `dist/REVISION` 与服务器检出 SHA 一致。
+
+`publish.sh`、抓取、探活与自动部署使用同一把发布锁。外部部署调用不得与在线迁移并行；数据库备份保留在 `/home/xun/backups`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
 
 ### GitHub Actions 自动部署
 
@@ -122,9 +130,10 @@ Actions 检出完整历史，确认 main 仍指向该 SHA，生成 Git bundle �
 然后复用 `publish.sh` 的构建、切换、HTTP 验证和失败回滚。失败恢复源码，并通过 `OnFailure` 通知云监控。
 GitHub 不使用 fixture 产物部署，服务器按真实数据库构建，避免 CI 的四条样例数据覆盖线上页面。
 
-常规页面、组件、业务逻辑与文档改动可自动上线。依赖清单、锁文件、数据库 schema/迁移、
-运维脚本、systemd 或 Caddy/私有配置模板变化会明确停止，需按上方人工升级步骤处理后再启用发布；
-不会自动执行数据库迁移。这类拒绝在 SSH 会话内完成，只让 CI 失败，不启动发布单元，也不触发服务器告警。
+常规页面、组件、业务逻辑与文档改动、依赖清单与锁文件、以及满足上文条件的兼容迁移可自动上线。
+运维脚本（除测试与外部探测）、systemd、Caddy、私有配置模板与迁移执行机制由 `deploy-policy.py`
+分类为需人工审批：CI 的「部署变更策略」job 给出 `MANUAL` 分类与 Step Summary，部署 job 的预检
+在同一分类上失败并令 CI 变红，服务器在发布锁内用同一策略文件兜底复核，不启动发布单元、不触发服务器告警。
 升级期间可设 `BOGUAN_DEPLOY_ENABLED=false` 暂停新的部署 job。
 SSH 连接故障时应先检查服务日志和 `dist/REVISION`，因为服务器上的发布仍可能继续执行。
 ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路；提交历史随 bundle 一同传输。
@@ -244,7 +253,8 @@ cd /home/xun/boguan
 exec 9>.ops/deploy.lock
 flock -n 9 || exit 1
 ls -1dt releases/*/
-ln -sfn releases/<上一版> dist.new
+# 新布局的产物在 releases/<版本>/dist；回滚目标目录内必须含 server/entry.mjs。
+ln -sfn releases/<上一版>/dist dist.new
 mv -Tf dist.new dist
 sudo systemctl reset-failed boguan-web
 sudo systemctl restart boguan-web

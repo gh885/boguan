@@ -3,32 +3,37 @@
 set -euo pipefail
 umask 022
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
-# 共享依赖、数据库结构及有权限的配置无法随产物回滚，必须人工升级。
-MANUAL_UPGRADE_PATHS=(package.json bun.lock bun.lockb bunfig.toml .npmrc patches/ packages/database/ deploy/ops/ deploy/systemd/ deploy/Caddyfile deploy/ops.env.example deploy/ossutilconfig.example)
+POLICY="$OPS_DIR/deploy-policy.py"
 if [[ ${1:-} == --ssh ]]; then
   [[ ${SSH_ORIGINAL_COMMAND:-} =~ ^deploy\ ([0-9a-f]{40})$ ]] || { log '只接受 deploy <完整 SHA>'; exit 1; }
   TARGET=${BASH_REMATCH[1]}
   UNIT="boguan-deploy@$TARGET.service"
   mkdir -p "$APP/.ops/incoming"
   chmod 700 "$APP/.ops/incoming"
+  exec 8>"$APP/.ops/incoming.lock"
+  flock -w 300 8 || { log '等待代码包接收锁超时'; exit 1; }
+  cd "$APP"
   # 先完整接收并核对 bundle，断线或超限不启动发布。
   UPLOAD=$(mktemp "$APP/.ops/incoming/upload-XXXXXX")
+  FINAL_BUNDLE="$APP/.ops/incoming/$TARGET.bundle"
   trap 'rm -f -- "$UPLOAD"' EXIT
+  [[ ! -e $FINAL_BUNDLE ]] || { log '该提交已有待处理 bundle'; exit 1; }
   timeout 120 head -c 52428801 > "$UPLOAD"
   [[ $(stat -c %s "$UPLOAD") -le 52428800 ]] || { log '代码包超过 50 MiB'; exit 1; }
-  cd "$APP"
   git bundle verify "$UPLOAD" >/dev/null 2>&1
   [[ $(git bundle list-heads "$UPLOAD" HEAD) == "$TARGET HEAD" ]] || { log '代码包与提交不符'; exit 1; }
-  mv "$UPLOAD" "$APP/.ops/incoming/$TARGET.bundle"
+  mv "$UPLOAD" "$FINAL_BUNDLE"
+  trap 'rm -f -- "$UPLOAD" "$FINAL_BUNDLE"' EXIT
   # 人工升级类变更在 SSH 会话内拒绝：CI 失败即通知提交人，发布单元不失败、不触发服务器告警。
   PREVIOUS=$(git rev-parse HEAD)
-  git fetch --quiet "$APP/.ops/incoming/$TARGET.bundle" HEAD
-  [[ $(git rev-parse FETCH_HEAD) == "$TARGET" ]] || { log '代码包与提交不符'; exit 1; }
-  if ! git diff --quiet "$PREVIOUS" "$TARGET" -- "${MANUAL_UPGRADE_PATHS[@]}"; then
-    rm -f -- "$APP/.ops/incoming/$TARGET.bundle"
-    log '依赖、迁移或运维配置变化，需要人工升级；运行版本未改变'
+  git fetch --no-write-fetch-head --quiet "$APP/.ops/incoming/$TARGET.bundle" HEAD
+  git cat-file -e "$TARGET^{commit}" || { log '代码包与提交不符'; exit 1; }
+  if ! python3 "$POLICY" "$PREVIOUS" "$TARGET"; then
+    log '检测到需人工审批的变更；运行版本未改变'
     exit 1
   fi
+  # 代码包交由发布单元消费；SSH 会话断开不得删除单元仍需要的文件。
+  trap 'rm -f -- "$UPLOAD"' EXIT
   # systemd 独立管理发布；接收完成后 SSH 断开不会打断切换或回滚。
   if systemctl is-failed --quiet "$UNIT"; then
     sudo -n /usr/bin/systemctl reset-failed "$UNIT"
@@ -45,20 +50,23 @@ cd "$APP"
 mkdir -p .ops
 exec 9>"$APP/.ops/deploy.lock"
 flock -w 300 9 || { log '等待抓取/发布锁超时'; exit 1; }
+if [[ -n ${GITHUB_SHA:-} && $TARGET != "$GITHUB_SHA" ]]; then
+  log '目标 SHA 与 Actions 运行 SHA 不一致'
+  exit 1
+fi
 [[ -z $(git status --porcelain) ]] || { log '工作区存在改动，拒绝部署'; exit 1; }
 BUNDLE="$APP/.ops/incoming/$TARGET.bundle"
 [[ -f $BUNDLE ]] || { log '缺少 Actions 代码包'; exit 1; }
+trap 'rm -f -- "$BUNDLE"' EXIT
 git bundle verify "$BUNDLE" >/dev/null 2>&1
 [[ $(git bundle list-heads "$BUNDLE" HEAD) == "$TARGET HEAD" ]] || { log '代码包与提交不符'; exit 1; }
-git fetch --quiet "$BUNDLE" HEAD
-[[ $(git rev-parse FETCH_HEAD) == "$TARGET" ]] || exit 1
+git fetch --no-write-fetch-head --quiet "$BUNDLE" HEAD
+git cat-file -e "$TARGET^{commit}" || exit 1
 rm -f -- "$BUNDLE"
 PREVIOUS=$(git rev-parse HEAD)
 git merge-base --is-ancestor "$PREVIOUS" "$TARGET" || { log '拒绝自动降级或分叉'; exit 1; }
-# 共享依赖、数据库结构及有权限的配置无法随产物回滚，必须人工升级；
-# 常规部署已在 SSH 会话内预检，这里兜底防绕过。
-if ! git diff --quiet "$PREVIOUS" "$TARGET" -- "${MANUAL_UPGRADE_PATHS[@]}"; then
-  log '依赖、迁移或运维配置变化，需要人工升级；运行版本未改变'
+if ! python3 "$POLICY" "$PREVIOUS" "$TARGET"; then
+  log '检测到需人工审批的变更；运行版本未改变'
   exit 1
 fi
 if [[ $PREVIOUS == "$TARGET" && -r dist/REVISION && $(<dist/REVISION) == "$TARGET" ]]; then
@@ -85,6 +93,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 SOURCE_CHANGED=1
 git checkout --quiet --detach "$TARGET"
+if git diff --name-only "$PREVIOUS" "$TARGET" -- packages/database/drizzle/ | grep -q .; then
+  bash "$OPS_DIR/migrate-safe.sh" "${BOGUAN_DB:-$APP/data/boguan.db}"
+fi
 bash "$OPS_DIR/publish.sh" --locked
 [[ $(<dist/REVISION) == "$TARGET" ]] || { log '发布版本不匹配'; exit 1; }
 SOURCE_CHANGED=0

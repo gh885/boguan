@@ -24,11 +24,11 @@ jobs:
 
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # setup-vp 会安装 Vite+、Node.js 与包管理器，并默认执行 vp install
       - name: 安装 Vite+ 与依赖
-        uses: voidzero-dev/setup-vp@v1.22.0
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           node-version: "24"
           cache: true
@@ -46,10 +46,10 @@ jobs:
 
     steps:
       - name: 检出代码
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: 安装 Vite+ 与依赖
-        uses: voidzero-dev/setup-vp@v1.22.0
+        uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
           node-version: "24"
           cache: true
@@ -69,23 +69,52 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: 安装运维校验工具
         run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3 shellcheck
       - name: Shell 检查与故障场景测试
         run: |
           shellcheck -x -P deploy/ops deploy/ops/*.sh
           python3 deploy/ops/test_ops.py
+          python3 deploy/ops/test_deploy_policy.py
+          python3 -m py_compile deploy/ops/deploy-policy.py deploy/ops/test_deploy_policy.py deploy/ops/test_ops.py
           if [ ! -x /usr/local/bin/node ]; then
             sudo ln -s "$(command -v node)" /usr/local/bin/node
           fi
           systemd-analyze verify deploy/systemd/*.service deploy/systemd/*.timer
 
+  deploy-policy:
+    name: 部署变更策略
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 检出完整历史
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - name: 分类变更并标注需人工审批的路径
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            BASE_SHA=$(git rev-parse "$GITHUB_SHA^")
+          fi
+          # 分类结果不令本 job 失败：PR 保持可合并；main 的拒绝由部署 job 的预检失败承载。
+          if ! python3 deploy/ops/deploy-policy.py "$BASE_SHA" "$GITHUB_SHA"; then
+            {
+              echo '## 包含需人工审批的变更'
+              echo '生产部署 job 将被预检拒绝，运行版本保持不变。请查看上方 MANUAL 分类，按 deploy/README.md 执行人工升级。'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: 发布策略分类测试
+        run: python3 deploy/ops/test_deploy_policy.py
+
   gate:
     # always 保证上游失败或取消时，这个 required check 也明确失败。
     if: always()
     name: 检查与构建
-    needs: [check, build, ops]
+    needs: [check, build, ops, deploy-policy]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -94,17 +123,21 @@ jobs:
           CHECK_RESULT: ${{ needs.check.result }}
           BUILD_RESULT: ${{ needs.build.result }}
           OPS_RESULT: ${{ needs.ops.result }}
+          POLICY_RESULT: ${{ needs.deploy-policy.result }}
         run: |
           test "$CHECK_RESULT" = success
           test "$BUILD_RESULT" = success
           test "$OPS_RESULT" = success
+          test "$POLICY_RESULT" = success
 
   deploy:
     name: 部署到 ECS
-    needs: gate
+    needs: [gate, deploy-policy]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.BOGUAN_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
     concurrency:
       group: production-deploy
       cancel-in-progress: false
@@ -116,9 +149,13 @@ jobs:
       DEPLOY_KNOWN_HOSTS: ${{ secrets.BOGUAN_DEPLOY_KNOWN_HOSTS }}
     steps:
       - name: 检出通过检查的完整提交历史
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+      - name: 预检发布变更分类
+        run: |
+          set -euo pipefail
+          python3 deploy/ops/deploy-policy.py "${GITHUB_SHA}^" "$GITHUB_SHA"
       - name: 发布已通过检查的提交并验证
         shell: bash
         run: |
