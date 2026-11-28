@@ -190,6 +190,9 @@ describe("页面目录约定", () => {
       .filter((name) => name.endsWith(".astro"))
       .map((name) => relative(pagesDir, `${pagesDir}/${name}`).replaceAll("\\", "/"));
     expect(pages.length).toBeGreaterThan(0);
-    expect(pages.filter((file) => !file.startsWith("[...lang]/"))).toEqual([]);
+    const singleLocalePages = new Set(["404.astro"]);
+    expect(
+      pages.filter((file) => !file.startsWith("[...lang]/") && !singleLocalePages.has(file)),
+    ).toEqual([]);
   });
 });

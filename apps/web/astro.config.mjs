@@ -47,6 +47,7 @@ export default defineConfig({
       },
       filter: (page) => {
         const path = new URL(page).pathname;
+        if (/(^|\/)404(\.html)?\/?$/.test(path)) return false;
         if (/(^|\/)search\/?$/.test(path)) return false;
         const edition = path.match(/\/(?:en\/)?edition\/(\d+)/);
         if (edition) return indexableEditions.has(Number(edition[1]));

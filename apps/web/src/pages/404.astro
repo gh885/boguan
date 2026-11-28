@@ -1,0 +1,35 @@
+---
+import DirectorySheet from "../components/DirectorySheet.astro";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { localizePath, useTranslations } from "../lib/i18n";
+import { defaultLocale, type Locale } from "../lib/i18n/config";
+
+export const prerender = false;
+
+const locale: Locale = defaultLocale;
+const t = useTranslations(locale);
+const title = t("notFound.title");
+const description = t("notFound.description");
+const entries = [
+	{ href: localizePath("/", locale), label: t("breadcrumb.home") },
+	{ href: localizePath("/companies", locale), label: t("nav.companies") },
+	{ href: localizePath("/tags", locale), label: t("nav.tags") },
+	{ href: localizePath("/editions", locale), label: t("nav.editions") },
+];
+---
+
+<BaseLayout locale={locale} alternateLocales={[locale]} title={title} description={description} noindex>
+	<DirectorySheet locale={locale} kicker={t("notFound.kicker")} title={title} description={description}>
+		<ul class="directory-tags" role="list">
+			{
+				entries.map((entry) => (
+					<li>
+						<a href={entry.href}>
+							<span class="directory-tag-name">{entry.label}</span>
+						</a>
+					</li>
+				))
+			}
+		</ul>
+	</DirectorySheet>
+</BaseLayout>

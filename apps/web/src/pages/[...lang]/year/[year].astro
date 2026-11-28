@@ -45,7 +45,6 @@ const description = t("meta.year.description", { year });
 	locale={locale}
 	title={title}
 	description={description}
-	chrome="bare"
 	nextHref={totalPages > 1 ? localizePath(pagePath(`/year/${year}`, 2), locale) : undefined}
 	jsonLd={collectionJsonLd({
 		name: title,
