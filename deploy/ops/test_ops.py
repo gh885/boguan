@@ -82,6 +82,8 @@ class OpsTests(unittest.TestCase):
         self.mocks.write_text(MOCKS)
         self.env = dict(os.environ, BOGUAN_APP=str(self.app), BASH_ENV=str(self.mocks),
                         BOGUAN_READY_ATTEMPTS="1", BOGUAN_READY_DELAY="0")
+        for key in [name for name in self.env if name.startswith("GITHUB_")]:
+            self.env.pop(key)
         self.database = self.app / "data/boguan.db"
         with sqlite3.connect(self.database) as db:
             db.executescript("""
