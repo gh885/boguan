@@ -356,7 +356,7 @@ export -f git
         result = self.run_script(ops / 'deploy-ref.sh', old_revision)
         self.assertNotEqual(result.returncode, 0)
         incoming = self.app / '.ops/incoming'
-        incoming.mkdir()
+        incoming.mkdir(exist_ok=True)
         bundle = incoming / f'{target}.bundle'
         bundle.touch()
         result = self.run_script(ops / 'deploy-ref.sh', target, scenario='sensitive-change')
