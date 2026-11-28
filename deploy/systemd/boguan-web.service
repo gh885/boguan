@@ -33,7 +33,8 @@ ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# AF_NETLINK 供 getifaddrs 枚举网卡；缺失时 @astrojs/node 启动日志会抛 EAFNOSUPPORT。
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 # 实例角色只给运维任务；Web 不得访问 ECS 元数据服务。
 IPAddressDeny=100.100.100.200/32
 CapabilityBoundingSet=

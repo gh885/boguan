@@ -63,7 +63,7 @@ const description =
 			})
 		: t("meta.edition.descriptionEmpty", { number: dateNumber, date: shortDate });
 
-const prevHref =
+const pageTwoHref =
 	totalPages > 1 ? localizePath(pagePath(`/edition/${number}`, 2), locale) : undefined;
 
 const rail: IndexRailModule[] = [
@@ -103,9 +103,8 @@ const emptyActionLabel = number > 1 ? t("edition.previous") : t("edition.all");
 	locale={locale}
 	title={title}
 	description={description}
-	chrome="bare"
 	noindex={!isIndexableCollection(total)}
-	nextHref={prevHref}
+	nextHref={pageTwoHref}
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
@@ -127,7 +126,7 @@ const emptyActionLabel = number > 1 ? t("edition.previous") : t("edition.all");
 		page={1}
 		totalPages={totalPages}
 		pageSize={INDEX_PAGE_SIZE}
-		nextHref={prevHref}
+		nextHref={pageTwoHref}
 		rail={rail}
 		emptyTitle={t("edition.empty.title")}
 		emptyBody={t("edition.empty.body")}

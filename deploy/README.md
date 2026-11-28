@@ -52,18 +52,20 @@ GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完�
 
 ## 目录与权限
 
-| 路径                          | 用途                                            |
-| :---------------------------- | :---------------------------------------------- |
-| `/home/xun/boguan`            | 仓库、依赖、数据库；管理员/抓取账号维护         |
-| `releases/<时间戳>-<随机值>/` | 独立构建产物及 `REVISION`，保留三个版本         |
-| `dist`                        | 指向当前 release 的软链                         |
-| `.ops`                        | 发布锁、通知节流与异地备份成功时间；0700        |
-| `/home/xun/backups`           | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600 |
-| `/home/xun/ops`               | 从当前仓库安装的运维脚本                        |
-| `/etc/boguan/ops.env`         | 私有配置，root:xun 0640，不进 Git               |
-| `/etc/boguan/ossutilconfig`   | OSS 实例角色配置，无长期密钥，root:xun 0640     |
-| `/home/xun/ops-python`        | 云监控官方 Python SDK 的独立虚拟环境            |
-| `/srv/boguan`                 | systemd 给 Web 的只读 bind 视图，不是第二份代码 |
+| 路径                          | 用途                                                                   |
+| :---------------------------- | :--------------------------------------------------------------------- |
+| `/home/xun/boguan`            | 仓库、依赖、数据库；管理员/抓取账号维护                                |
+| `releases/<时间戳>-<随机值>/` | 独立构建产物及 `REVISION`，保留三个版本                                |
+| `dist`                        | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱） |
+| `.ops`                        | 发布锁、通知节流与异地备份成功时间；0700                               |
+| `/home/xun/backups`           | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                        |
+| `/home/xun/ops`               | 从当前仓库安装的运维脚本                                               |
+| `/etc/boguan/ops.env`         | 私有配置，root:xun 0640，不进 Git                                      |
+| `/etc/boguan/ossutilconfig`   | OSS 实例角色配置，无长期密钥，root:xun 0640                            |
+| `/home/xun/ops-python`        | 云监控官方 Python SDK 的独立虚拟环境                                   |
+| `/srv/boguan`                 | systemd 给 Web 的只读 bind 视图，不是第二份代码                        |
+
+发布产物运行在 `$APP/releases/` 下，依赖从仓库根的 `node_modules` 解析（`bunfig.toml` 用 `hoisted` linker，否则原生模块 `@node-rs/jieba` 只落在 `apps/web/node_modules`，release 目录解析不到）。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
 
 Web 使用无登录账号 `boguan-web`，`ProtectHome=true`，只能通过 `/srv/boguan` 只读访问应用。
 正文、`.git`、`.ops`、备份、运维配置不可访问，服务不具有 sudo 权限。SQLite 连接自身也只读。
@@ -126,7 +128,8 @@ GitHub 不使用 fixture 产物部署，服务器按真实数据库构建，避�
 
 常规页面、组件、业务逻辑与文档改动可自动上线。依赖清单、锁文件、数据库 schema/迁移、
 运维脚本、systemd 或 Caddy/私有配置模板变化会明确停止，需按上方人工升级步骤处理后再启用发布；
-不会自动执行数据库迁移。升级期间可设 `BOGUAN_DEPLOY_ENABLED=false` 暂停新的部署 job。
+不会自动执行数据库迁移。这类拒绝在 SSH 会话内完成，只让 CI 失败，不启动发布单元，也不触发服务器告警。
+升级期间可设 `BOGUAN_DEPLOY_ENABLED=false` 暂停新的部署 job。
 SSH 连接故障时应先检查服务日志和 `dist/REVISION`，因为服务器上的发布仍可能继续执行。
 ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路；提交历史随 bundle 一同传输。
 自动化仍需 GitHub runner 能通过 SSH 连接 ECS，连接失败时工作流明确失败。

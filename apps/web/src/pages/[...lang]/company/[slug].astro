@@ -46,7 +46,6 @@ const description = t("meta.company.description", { name });
 	locale={locale}
 	title={title}
 	description={description}
-	chrome="bare"
 	nextHref={totalPages > 1 ? localizePath(pagePath(`/company/${slug}`, 2), locale) : undefined}
 	jsonLd={collectionJsonLd({
 		name: title,

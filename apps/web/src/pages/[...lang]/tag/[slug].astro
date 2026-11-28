@@ -58,7 +58,6 @@ const description = t("meta.tag.description", { name: tag.name });
 	locale={locale}
 	title={title}
 	description={description}
-	chrome="bare"
 	noindex={!isIndexableCollection(tag.count)}
 	nextHref={totalPages > 1 ? localizePath(pagePath(`/tag/${slug}`, 2), locale) : undefined}
 	jsonLd={collectionJsonLd({
