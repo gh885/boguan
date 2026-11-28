@@ -129,7 +129,9 @@ def classify(previous, target):
             manual.append((path, "数据库启动或迁移执行机制变更需人工审批"))
         elif path in {"deploy/ops/test_ops.py", "deploy/ops/test_deploy_policy.py", "deploy/ops/external-check.sh"}:
             continue
-        elif path.startswith(("apps/", "packages/", "docs/")) or path in {
+        elif path.startswith(("apps/", "packages/", "docs/")) or (
+            path.startswith("deploy/") and path.endswith(".md")
+        ) or path in {
             "README.md",
             "CONTRIBUTING.md",
             "AGENTS.md",
