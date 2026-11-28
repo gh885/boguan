@@ -45,12 +45,16 @@
 - 当晚 21:58–22:09 收到 4 条「博观任务失败」告警：2 条来自 #32、#34 的部署策略拒绝（变更含依赖
   或运维脚本，按设计停止；运行版本未变，并非事故，却在发布单元失败后触发 OnFailure）。
   已改为在 SSH 会话内预检拒绝：发布单元不启动、不触发服务器告警，CI 失败即通知提交人；
-  单元内保留兜底检查。该修复随本 PR 需人工升级到服务器后生效，验证以一次真实策略拒绝不产生告警为准。
+  单元内保留兜底检查。修复已随 28bec03 人工升级到服务器（22:38 bootstrap），重跑部署 job 走完整链路
+  `deploy verified: 28bec03`；「策略拒绝不再告警」留待下一次真实拒绝时复核。
 - 同时段 web 中断约 5 分钟：服务器人工升级重排 node_modules 后重启仍在服役的旧 release，
   依赖解析失败进入重启循环并触发 StartLimit。health 自愈与告警行为符合设计；新 release 布局生效后恢复。
 - boguan-web 沙箱 `RestrictAddressFamilies` 未放行 AF_NETLINK，getifaddrs 被 seccomp 以
-  EAFNOSUPPORT 拒绝，@astrojs/node 启动时反复抛未处理 rejection。已放行 AF_NETLINK，随单元更新生效。
-- 云安全中心对 Actions 部署登录的「非常用地登录」提醒处理方式另行记录。
+  EAFNOSUPPORT 拒绝，@astrojs/node 启动时反复抛未处理 rejection。已放行 AF_NETLINK；升级重启后
+  journal 中该错误为 0 条（修复前每次启动都会出现）。
+- 云安全中心对 Actions 部署登录的「非常用地登录」提醒：通知设置中「安全告警」取消「可疑」等级推送
+  （保留「紧急」与全部渠道），检测与控制台记录保留；10 条历史告警核对后批量「忽略本次」。
+  明细见 [云安全配置与权益检查](CLOUD-REVIEW.md) 登录告警核对一节。
 
 ## 持续部署
 
