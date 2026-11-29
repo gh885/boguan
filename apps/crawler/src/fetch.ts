@@ -23,6 +23,13 @@ export interface FetchedPage {
   error: string | null;
 }
 
+export interface FetchPageOptions {
+  conditional?: boolean;
+  method?: "GET" | "POST";
+  body?: string;
+  contentType?: string;
+}
+
 export interface FetchStats {
   requests: number;
   notModified: number;
@@ -51,7 +58,7 @@ export function failureCategory(message: string): FailureCategory {
 export const fetchPage = (
   fetcher: PoliteFetcher,
   url: string,
-  options: { conditional?: boolean } = {},
+  options: FetchPageOptions = {},
 ): Effect.Effect<FetchedPage, FetchError> =>
   Effect.tryPromise({
     try: () => fetcher.page(url, options),
@@ -62,7 +69,7 @@ export const fetchPageText = Effect.fnUntraced(function* (
   fetcher: PoliteFetcher,
   url: string,
   what: string,
-  options: { conditional?: boolean } = {},
+  options: FetchPageOptions = {},
 ): Effect.fn.Return<string | null, FetchError> {
   const response = yield* fetchPage(fetcher, url, options);
   if (response.notModified) return null;
@@ -173,7 +180,7 @@ export class PoliteFetcher {
     });
   }
 
-  async page(url: string, options: { conditional?: boolean } = {}): Promise<FetchedPage> {
+  async page(url: string, options: FetchPageOptions = {}): Promise<FetchedPage> {
     const origin = originOf(url);
     if (!origin)
       return { url, status: 0, text: null, notModified: false, denied: false, error: "非法 URL" };
@@ -191,11 +198,26 @@ export class PoliteFetcher {
       };
     }
 
+    const method = options.method ?? "GET";
     const delay = Math.max(this.minIntervalMs, rules.crawlDelayMs());
-    return this.withHost(origin, delay, () => this.request(url, options.conditional !== false));
+    return this.withHost(origin, delay, () =>
+      this.request(
+        url,
+        options.conditional !== false && method === "GET",
+        method,
+        options.body,
+        options.contentType,
+      ),
+    );
   }
 
-  private async request(url: string, conditional: boolean): Promise<FetchedPage> {
+  private async request(
+    url: string,
+    conditional: boolean,
+    method: "GET" | "POST",
+    body?: string,
+    contentType?: string,
+  ): Promise<FetchedPage> {
     const cached = conditional
       ? this.db.select().from(httpCache).where(eq(httpCache.url, url)).get()
       : undefined;
@@ -205,6 +227,7 @@ export class PoliteFetcher {
       accept: "text/html,application/xhtml+xml,application/xml,application/json;q=0.9,*/*;q=0.8",
       "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
     };
+    if (body) headers["content-type"] = contentType ?? "application/json";
     if (cached?.etag) headers["if-none-match"] = cached.etag;
     if (cached?.lastModified) headers["if-modified-since"] = cached.lastModified;
 
@@ -212,11 +235,18 @@ export class PoliteFetcher {
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       this.stats.requests += 1;
       try {
-        const response = await fetch(url, {
-          headers,
-          redirect: "follow",
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
+        const response = await fetch(
+          url,
+          method === "POST"
+            ? {
+                method,
+                body,
+                headers,
+                redirect: "follow",
+                signal: AbortSignal.timeout(this.timeoutMs),
+              }
+            : { method, headers, redirect: "follow", signal: AbortSignal.timeout(this.timeoutMs) },
+        );
 
         const finalUrl = response.url;
         if (finalUrl && finalUrl !== url) {
@@ -263,7 +293,13 @@ export class PoliteFetcher {
             return tooLarge(url, response.status, bytes.byteLength);
           }
           const contentType = response.headers.get("content-type");
-          this.storeCache(url, response.headers.get("etag"), response.headers.get("last-modified"));
+          if (method === "GET") {
+            this.storeCache(
+              url,
+              response.headers.get("etag"),
+              response.headers.get("last-modified"),
+            );
+          }
           return {
             url,
             status: response.status,
