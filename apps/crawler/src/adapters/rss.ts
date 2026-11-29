@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { hasCodeInHtml } from "@boguan/domain";
 import Parser from "rss-parser";
-import { DetailError, DiscoveryError, errorMessage } from "../errors";
+import { DetailError, DiscoveryError, errorCategory, errorMessage } from "../errors";
 import { htmlToText } from "../extract";
 import { fetchPageText } from "../fetch";
 import type { ListItem, TagRef } from "../types";
@@ -48,7 +48,12 @@ export function createRssAdapter(options: RssAdapterOptions): SourceAdapter {
     fetchList(ctx, page) {
       const listUrl = ctx.source.listUrl;
       const fail = (cause: unknown) =>
-        new DiscoveryError({ source: ctx.source.slug, url: listUrl, message: errorMessage(cause) });
+        new DiscoveryError({
+          source: ctx.source.slug,
+          url: listUrl,
+          message: errorMessage(cause),
+          category: errorCategory(cause, "parse"),
+        });
 
       return Effect.gen(function* () {
         if (page > 1) return [];
@@ -96,9 +101,17 @@ export function createRssAdapter(options: RssAdapterOptions): SourceAdapter {
       return Effect.gen(function* () {
         const html = yield* fetchPageText(ctx.fetcher, url, "详情页", {
           conditional: false,
-        }).pipe(Effect.mapError((error) => new DetailError({ url, message: error.message })));
+        }).pipe(
+          Effect.mapError(
+            (error) => new DetailError({ url, message: error.message, category: error.category }),
+          ),
+        );
         if (html === null) {
-          return yield* new DetailError({ url, message: `详情页未变化但本地没有正文：${url}` });
+          return yield* new DetailError({
+            url,
+            message: `详情页未变化但本地没有正文：${url}`,
+            category: "parse",
+          });
         }
         return { body: htmlToText(html), hasCode: hasCodeInHtml(html) };
       });

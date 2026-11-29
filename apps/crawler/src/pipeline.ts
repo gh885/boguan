@@ -18,6 +18,8 @@ const failedReport = (source: SourceRow, note: string): SourceReport => ({
   updated: 0,
   unchanged: 0,
   failed: 0,
+  skipped: 0,
+  rejected: 0,
   requests: 0,
   notModified: 0,
   pages: 0,
@@ -71,9 +73,11 @@ const crawlPlan = Effect.fnUntraced(function* (
       inserted: sum.inserted + report.inserted,
       updated: sum.updated + report.updated,
       failed: sum.failed + report.failed,
+      skipped: sum.skipped + report.skipped,
+      rejected: sum.rejected + report.rejected,
       requests: sum.requests + report.requests,
     }),
-    { inserted: 0, updated: 0, failed: 0, requests: 0 },
+    { inserted: 0, updated: 0, failed: 0, skipped: 0, rejected: 0, requests: 0 },
   );
 
   const duplicates =
@@ -110,7 +114,7 @@ const crawlPlan = Effect.fnUntraced(function* (
   });
 
   yield* log(
-    `批次 #${job.id} 完成：新增 ${totals.inserted} / 更新 ${totals.updated} / 重复 ${duplicates} / 失败 ${totals.failed}`,
+    `批次 #${job.id} 完成：新增 ${totals.inserted} / 更新 ${totals.updated} / 跳过 ${totals.skipped} / 拒绝 ${totals.rejected} / 重复 ${duplicates} / 失败 ${totals.failed}`,
   );
   if (totals.inserted + totals.updated > 0) {
     yield* log("数据有变化，重新构建站点即可发布：vpr build");

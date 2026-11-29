@@ -37,6 +37,7 @@ export const inspect = Effect.fnUntraced(function* (
           source: source.slug,
           url: source.listUrl,
           message: errorMessage(cause),
+          category: "config",
         }),
     });
     const ctx: AdapterContext = {

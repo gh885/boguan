@@ -3,8 +3,8 @@ import { hasCodeInHtml } from "@boguan/domain";
 import { load, type Cheerio } from "cheerio";
 import type { Element } from "domhandler";
 import { fetchDetailContent } from "./detail";
-import { DiscoveryError, errorMessage } from "../errors";
-import { fetchPage } from "../fetch";
+import { DiscoveryError, errorCategory, errorMessage, type FailureCategory } from "../errors";
+import { failureCategory, fetchPage } from "../fetch";
 import type { ListItem, TagRef } from "../types";
 import type { SourceAdapter } from "./types";
 
@@ -31,16 +31,23 @@ export const dewuAdapter: SourceAdapter = {
   fetchList(ctx, page) {
     const url = this.pageUrl(ctx.source.listUrl, page);
     const fail = (cause: unknown) =>
-      new DiscoveryError({ source: ctx.source.slug, url, message: errorMessage(cause) });
+      new DiscoveryError({
+        source: ctx.source.slug,
+        url,
+        message: errorMessage(cause),
+        category: errorCategory(cause, "parse"),
+      });
 
     return Effect.gen(function* () {
       const response = yield* fetchPage(ctx.fetcher, url).pipe(Effect.mapError(fail));
       const text = response.text;
       if (!text) {
+        const message = response.error ?? `列表页为空：${url}`;
         return yield* new DiscoveryError({
           source: ctx.source.slug,
           url,
-          message: response.error ?? `列表页为空：${url}`,
+          message,
+          category: failureCategory(message),
         });
       }
 
@@ -76,6 +83,7 @@ export const dewuAdapter: SourceAdapter = {
           source: ctx.source.slug,
           url,
           message: `列表页解析出 0 条，选择器可能失效：${url}`,
+          category: "parse" as FailureCategory,
         });
       }
       return items;

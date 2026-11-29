@@ -171,6 +171,7 @@ export const crawlRuns = sqliteTable(
     unchanged: integer("unchanged").notNull().default(0),
     failed: integer("failed").notNull().default(0),
     error: text("error"),
+    dispositions: text("dispositions"),
   },
   (t) => [index("crawl_runs_source_idx").on(t.sourceId, t.startedAt)],
 );
@@ -186,6 +187,7 @@ export const crawlFailures = sqliteTable(
     url: text("url").notNull(),
     status: integer("status"),
     message: text("message").notNull(),
+    category: text("category"),
     at: text("at").notNull().default(nowIso),
   },
   (t) => [index("crawl_failures_run_idx").on(t.runId)],

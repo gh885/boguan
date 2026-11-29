@@ -134,8 +134,9 @@ http_cache         url pk, etag, last_modified, checked_at
 crawl_jobs         id, mode, started_at, finished_at, status, sources, requests,
                    inserted, updated, duplicates, failed, error
 crawl_runs         id, job_id, source_id, mode, started_at, finished_at, status, requests,
-                   not_modified, listed, inserted, updated, unchanged, duplicates, failed, error
-crawl_failures     id, run_id, stage (list|detail), url, status?, message, at
+                   not_modified, listed, inserted, updated, unchanged, duplicates, failed, error,
+                   dispositions? (JSON：skipped/rejected/failures 按原因计数，见下)
+crawl_failures     id, run_id, stage (list|detail), url, status?, message, category?, at
 
 posts_fts          FTS5 虚拟表：title_tokens, body_tokens
                    contentless, contentless_delete, rowid = posts.id

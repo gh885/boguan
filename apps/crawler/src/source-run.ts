@@ -10,7 +10,7 @@ import {
 } from "@boguan/database/crawler";
 import { touchPost, commitPost, type CommitEnv, type CommitOutcome } from "./commit";
 import { Bodies, CrawlDb, CrawlLog, HttpFetcher, type Deps } from "./context";
-import { DatabaseError, DiscoveryError, errorMessage } from "./errors";
+import { DatabaseError, DiscoveryError, errorMessage, type FailureCategory } from "./errors";
 import { normalizePost } from "./normalize";
 import { planDecision, type PlanEnv, type ProceedDecision } from "./plan";
 import { TagResolver } from "./tags";
@@ -76,6 +76,8 @@ export const crawlSource = Effect.fnUntraced(function* (
     updated: 0,
     unchanged: 0,
     failed: 0,
+    skipped: 0,
+    rejected: 0,
     requests: 0,
     notModified: 0,
     pages: 0,
@@ -107,6 +109,9 @@ export const crawlSource = Effect.fnUntraced(function* (
   const unmapped = new Set<string>();
   const offSite = new Set<string>();
   const seen = new Set<string>();
+  const skippedByReason = new Map<string, number>();
+  const failuresByKey = new Map<string, number>();
+  let rejectedNoTitle = 0;
   const commitEnv: CommitEnv = { db, bodies, resolver: new TagResolver(db), unmapped };
   let watermark = source.watermarkAt;
   let maxSeen = source.watermarkAt;
@@ -123,15 +128,26 @@ export const crawlSource = Effect.fnUntraced(function* (
     stage: "list" | "detail",
     url: string,
     message: string,
-  ): Effect.Effect<void, DatabaseError> =>
-    Effect.try({
+    category: FailureCategory,
+  ): Effect.Effect<void, DatabaseError> => {
+    const key = `${stage}.${category}`;
+    failuresByKey.set(key, (failuresByKey.get(key) ?? 0) + 1);
+    return Effect.try({
       try: () =>
         db
           .insert(crawlFailures)
-          .values({ runId: run.id, stage, url, status: null, message: message.slice(0, 500) })
+          .values({
+            runId: run.id,
+            stage,
+            url,
+            status: null,
+            message: message.slice(0, 500),
+            category,
+          })
           .run(),
       catch: dbFail,
     });
+  };
 
   const runProceed = (
     resolved: SourceAdapter,
@@ -140,12 +156,19 @@ export const crawlSource = Effect.fnUntraced(function* (
   ): Effect.Effect<CommitOutcome | null, DatabaseError> =>
     Effect.gen(function* () {
       let post = decision.listLevel;
+      let detailFailed = false;
       if (decision.needsDetail && resolved.fetchDetail) {
         const detail = yield* resolved.fetchDetail(ctx, decision.fetchUrl).pipe(
           Effect.map((value): Detail | null => value),
           Effect.catch((detailError) =>
             Effect.gen(function* () {
-              yield* recordFailure("detail", decision.canonicalUrl, detailError.message);
+              detailFailed = true;
+              yield* recordFailure(
+                "detail",
+                decision.canonicalUrl,
+                detailError.message,
+                detailError.category as FailureCategory,
+              );
               yield* log(
                 `  [${source.slug}] 详情页失败：${decision.canonicalUrl}（${detailError.message}）`,
               );
@@ -166,9 +189,17 @@ export const crawlSource = Effect.fnUntraced(function* (
       }
 
       if (!post) {
-        if (!decision.needsDetail) {
-          yield* recordFailure("detail", decision.canonicalUrl, "列表与详情页都没有标题");
-          yield* log(`  [${source.slug}] 拿不到标题，跳过：${decision.canonicalUrl}`);
+        if (!detailFailed) {
+          rejectedNoTitle += 1;
+          if (!decision.needsDetail) {
+            yield* recordFailure(
+              "detail",
+              decision.canonicalUrl,
+              "列表与详情页都没有标题",
+              "title",
+            );
+            yield* log(`  [${source.slug}] 拿不到标题，跳过：${decision.canonicalUrl}`);
+          }
         }
         return null;
       }
@@ -184,6 +215,7 @@ export const crawlSource = Effect.fnUntraced(function* (
           source: source.slug,
           url: source.listUrl,
           message: errorMessage(cause),
+          category: "config",
         }),
     });
     adapter = resolved;
@@ -244,6 +276,7 @@ export const crawlSource = Effect.fnUntraced(function* (
         const decision = planDecision({ item, page }, env);
 
         if (decision._tag === "Skip") {
+          skippedByReason.set(decision.reason, (skippedByReason.get(decision.reason) ?? 0) + 1);
           if (decision.reason === "off-site" && decision.canonicalUrl) {
             offSite.add(decision.canonicalUrl);
           }
@@ -294,16 +327,19 @@ export const crawlSource = Effect.fnUntraced(function* (
     error = attempt.message;
     if (error.startsWith("robots:")) denied = true;
     if (isForbidden(error)) forbidden = wasForbiddenLastRun(db, source.id, run.id);
-    yield* recordFailure(
-      "list",
-      adapter
-        ? adapter.pageUrl(
-            source.listUrl,
-            pageLimit === Number.POSITIVE_INFINITY ? page : Math.min(page, pageLimit),
-          )
-        : source.listUrl,
-      error,
-    );
+    if (attempt instanceof DiscoveryError) {
+      yield* recordFailure(
+        "list",
+        adapter
+          ? adapter.pageUrl(
+              source.listUrl,
+              pageLimit === Number.POSITIVE_INFINITY ? page : Math.min(page, pageLimit),
+            )
+          : source.listUrl,
+        error,
+        attempt.category as FailureCategory,
+      );
+    }
     yield* log(`  [${source.slug}] 抓取中断：${error}`);
   }
 
@@ -313,6 +349,14 @@ export const crawlSource = Effect.fnUntraced(function* (
       : error || base.failed > 0
         ? "partial"
         : "ok";
+
+  const skippedTotal = [...skippedByReason.values()].reduce((sum, count) => sum + count, 0);
+  const dispositions: Record<string, Record<string, number>> = {};
+  if (skippedByReason.size > 0) dispositions.skipped = Object.fromEntries(skippedByReason);
+  if (rejectedNoTitle > 0) dispositions.rejected = { "no-title": rejectedNoTitle };
+  if (failuresByKey.size > 0) dispositions.failures = Object.fromEntries(failuresByKey);
+  const dispositionsJson =
+    Object.keys(dispositions).length > 0 ? JSON.stringify(dispositions) : null;
 
   yield* Effect.try({
     try: () => {
@@ -328,6 +372,7 @@ export const crawlSource = Effect.fnUntraced(function* (
           unchanged: base.unchanged,
           failed: base.failed,
           error,
+          dispositions: dispositionsJson,
         })
         .where(eq(crawlRuns.id, run.id))
         .run();
@@ -365,6 +410,8 @@ export const crawlSource = Effect.fnUntraced(function* (
   return {
     ...base,
     status,
+    skipped: skippedTotal,
+    rejected: rejectedNoTitle,
     requests: fetcher.stats.requests,
     notModified: fetcher.stats.notModified,
     note: error ?? (denied ? "robots 拒绝" : forbidden ? "连续 403，标记 forbidden" : undefined),

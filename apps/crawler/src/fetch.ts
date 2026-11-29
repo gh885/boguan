@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { type Db, httpCache } from "@boguan/database/crawler";
 import { originOf, sameSite } from "@boguan/domain";
 import { eq } from "drizzle-orm";
-import { FetchError, errorMessage } from "./errors";
+import { FetchError, errorMessage, type FailureCategory } from "./errors";
 import { RobotsCache } from "./robots";
 
 export const USER_AGENT = "boguan/0.1 (+https://boguan.org.cn; aggregator; honors robots.txt)";
@@ -40,6 +40,14 @@ export function requirePageText(response: FetchedPage, what: string): string | n
   return response.text;
 }
 
+export function failureCategory(message: string): FailureCategory {
+  if (message.startsWith("robots:")) return "robots";
+  if (message.startsWith("重定向离开来源站点")) return "scope";
+  if (/^HTTP \d{3}/.test(message)) return "http";
+  if (message.includes("超过上限")) return "http";
+  return "network";
+}
+
 export const fetchPage = (
   fetcher: PoliteFetcher,
   url: string,
@@ -47,7 +55,7 @@ export const fetchPage = (
 ): Effect.Effect<FetchedPage, FetchError> =>
   Effect.tryPromise({
     try: () => fetcher.page(url, options),
-    catch: (cause) => new FetchError({ url, message: errorMessage(cause) }),
+    catch: (cause) => new FetchError({ url, message: errorMessage(cause), category: "network" }),
   });
 
 export const fetchPageText = Effect.fnUntraced(function* (
@@ -59,7 +67,8 @@ export const fetchPageText = Effect.fnUntraced(function* (
   const response = yield* fetchPage(fetcher, url, options);
   if (response.notModified) return null;
   if (!response.text) {
-    return yield* new FetchError({ url, message: response.error ?? `${what}为空` });
+    const message = response.error ?? `${what}为空`;
+    return yield* new FetchError({ url, message, category: failureCategory(message) });
   }
   return response.text;
 });
