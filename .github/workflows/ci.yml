@@ -142,9 +142,9 @@ jobs:
       group: production-deploy
       cancel-in-progress: false
     env:
-      DEPLOY_HOST: ${{ vars.BOGUAN_DEPLOY_HOST }}
-      DEPLOY_USER: ${{ vars.BOGUAN_DEPLOY_USER }}
-      DEPLOY_PORT: ${{ vars.BOGUAN_DEPLOY_PORT }}
+      DEPLOY_HOST: ${{ secrets.BOGUAN_DEPLOY_HOST }}
+      DEPLOY_USER: ${{ secrets.BOGUAN_DEPLOY_USER }}
+      DEPLOY_PORT: ${{ secrets.BOGUAN_DEPLOY_PORT }}
       DEPLOY_KEY: ${{ secrets.BOGUAN_DEPLOY_KEY }}
       DEPLOY_KNOWN_HOSTS: ${{ secrets.BOGUAN_DEPLOY_KNOWN_HOSTS }}
     steps:

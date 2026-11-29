@@ -26,40 +26,40 @@
 ssh aliyun
 ```
 
-配置位于本机 `C:/Users/xun/.ssh/config`（其他工作站需自行配置），对应信息：
+配置位于本机 `~/.ssh/config`（其他工作站需自行配置），对应信息：
 
 | 项目         | 值                                                    |
 | :----------- | :---------------------------------------------------- |
 | Host 别名    | `aliyun`                                              |
-| HostName     | `47.93.255.237`                                       |
-| User         | `xun`                                                 |
+| HostName     | `<ECS 公网 IP>`（只存于本机 config，不写入仓库）      |
+| User         | `<部署用户名>`                                        |
 | Port         | `22`（默认）                                          |
 | IdentityFile | `~/.ssh/aliyun-ecs-key`（本机私钥路径，不是仓库文件） |
-| 登录后主目录 | `/home/xun`                                           |
-| 项目目录     | `/home/xun/boguan`                                    |
+| 登录后主目录 | `/home/<部署用户名>`                                  |
+| 项目目录     | `/home/<部署用户名>/boguan`                           |
 
 不使用别名时的等效命令：
 
 ```bash
-ssh -i ~/.ssh/aliyun-ecs-key -p 22 xun@47.93.255.237
+ssh -i ~/.ssh/aliyun-ecs-key -p 22 <部署用户名>@<ECS 公网 IP>
 ```
 
 GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完整 SHA>`，不能用作日常交互式 SSH。日常管理使用上面的本机密钥。私钥内容、密码、Cookie、临时令牌和完整私有环境配置不得写入仓库或日志。
 
 ## 目录与权限
 
-| 路径                          | 用途                                                                   |
-| :---------------------------- | :--------------------------------------------------------------------- |
-| `/home/xun/boguan`            | 仓库、依赖、数据库；管理员/抓取账号维护                                |
-| `releases/<时间戳>-<随机值>/` | 独立构建产物及 `REVISION`，保留三个版本                                |
-| `dist`                        | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱） |
-| `.ops`                        | 发布锁、通知节流与异地备份成功时间；0700                               |
-| `/home/xun/backups`           | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                        |
-| `/home/xun/ops`               | 从当前仓库安装的运维脚本                                               |
-| `/etc/boguan/ops.env`         | 私有配置，root:xun 0640，不进 Git                                      |
-| `/etc/boguan/ossutilconfig`   | OSS 实例角色配置，无长期密钥，root:xun 0640                            |
-| `/home/xun/ops-python`        | 云监控官方 Python SDK 的独立虚拟环境                                   |
-| `/srv/boguan`                 | systemd 给 Web 的只读 bind 视图，不是第二份代码                        |
+| 路径                            | 用途                                                                   |
+| :------------------------------ | :--------------------------------------------------------------------- |
+| `/home/<部署用户名>/boguan`     | 仓库、依赖、数据库；管理员/抓取账号维护                                |
+| `releases/<时间戳>-<随机值>/`   | 独立构建产物及 `REVISION`，保留三个版本                                |
+| `dist`                          | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱） |
+| `.ops`                          | 发布锁、通知节流与异地备份成功时间；0700                               |
+| `/home/<部署用户名>/backups`    | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                        |
+| `/home/<部署用户名>/ops`        | 从当前仓库安装的运维脚本                                               |
+| `/etc/boguan/ops.env`           | 私有配置，root:<部署用户组> 0640，不进 Git                             |
+| `/etc/boguan/ossutilconfig`     | OSS 实例角色配置，无长期密钥，root:<部署用户组> 0640                   |
+| `/home/<部署用户名>/ops-python` | 云监控官方 Python SDK 的独立虚拟环境                                   |
+| `/srv/boguan`                   | systemd 给 Web 的只读 bind 视图，不是第二份代码                        |
 
 发布产物运行在 `$APP/releases/` 下，依赖从仓库根的 `node_modules` 解析（`bunfig.toml` 用 `hoisted` linker，否则原生模块 `@node-rs/jieba` 只落在 `apps/web/node_modules`，release 目录解析不到）。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
 
@@ -72,11 +72,11 @@ Web 内存硬上限 512 MiB、V8 old space 256 MiB，避免搜索失控耗尽全
 系统依赖：Node 24、Bun 1.4、Caddy、sqlite3、Python 3、util-linux。原生依赖必须在 Linux 上安装。
 `esbuild` 的安装脚本通过仓库的 `trustedDependencies` 显式允许，不在服务器临时改清单。
 
-首次安装：先将经 CI 校验的代码检出到 `/home/xun/boguan`，使用锁文件安装依赖、应用数据库迁移、
+首次安装：先将经 CI 校验的代码检出到 `/home/<部署用户名>/boguan`，使用锁文件安装依赖、应用数据库迁移、
 准备数据并完成首构建。迁移和依赖变更是显式发布步骤；不要把它们放进每日任务。
 
 ```bash
-cd /home/xun/boguan
+cd /home/<部署用户名>/boguan
 bun install --frozen-lockfile
 # 空数据库：执行 db:init、db:seed，再导入备份或进行首次合规抓取。
 # 现有数据库的迁移前先备份，评估旧版本兼容性。
@@ -110,17 +110,18 @@ CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月�
 
 首次启用新版部署策略时，先在服务器从经审查提交检出代码、执行 `bash deploy/ops/bootstrap.sh` 安装新的 `deploy-policy.py` / `migrate-safe.sh`，确认服务与计时器正常，再设置 `BOGUAN_DEPLOY_ENABLED=true`。策略拒绝会令 Actions 部署 job 失败、生产版本保持不变；先看 Actions 输出中的具体 `MANUAL` 路径，再走人工升级步骤。暂停自动发布可设 `BOGUAN_DEPLOY_ENABLED=false`；重新启用前确认没有部署单元在运行且 `dist/REVISION` 与服务器检出 SHA 一致。
 
-`publish.sh`、抓取、探活与自动部署使用同一把发布锁。外部部署调用不得与在线迁移并行；数据库备份保留在 `/home/xun/backups`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
+`publish.sh`、抓取、探活与自动部署使用同一把发布锁。外部部署调用不得与在线迁移并行；数据库备份保留在 `/home/<部署用户名>/backups`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
 
 ### GitHub Actions 自动部署
 
 `CI` 工作流的部署 job 依赖完整检查，只有 `main` push 且仓库变量 `BOGUAN_DEPLOY_ENABLED=true` 才执行。
 PR 只检查。main 的运行和生产部署均不取消进行中的发布，避免中断回滚。
 
-仓库需配置变量 `BOGUAN_DEPLOY_HOST`、`BOGUAN_DEPLOY_USER=xun`、`BOGUAN_DEPLOY_PORT=22`，
-以及 secrets `BOGUAN_DEPLOY_KEY`、`BOGUAN_DEPLOY_KNOWN_HOSTS`。专用 Ed25519 私钥只进入 GitHub secret；
+仓库需配置 secrets `BOGUAN_DEPLOY_HOST`、`BOGUAN_DEPLOY_USER`、`BOGUAN_DEPLOY_PORT`、
+`BOGUAN_DEPLOY_KEY`、`BOGUAN_DEPLOY_KNOWN_HOSTS`——敏感值（含主机地址与部署用户名）一律走 secret，
+日志自动打码，不以明文 variables 形式公开。专用 Ed25519 私钥只进入 GitHub secret；
 known_hosts 由已有可信 SSH 通道取得，工作流严格校验主机密钥，不使用 `StrictHostKeyChecking=no`。
-服务器 authorized_keys 对此公钥设置 `restrict,command="/bin/bash /home/xun/ops/deploy-ref.sh --ssh"`，
+服务器 authorized_keys 对此公钥设置 `restrict,command="/bin/bash /home/<部署用户名>/ops/deploy-ref.sh --ssh"`，
 只接受 `deploy <完整 SHA>`，不允许任意 SSH 命令、转发或交互式 shell。
 
 Actions 检出完整历史，确认 main 仍指向该 SHA，生成 Git bundle 并通过 SSH 标准输入传送。
@@ -167,11 +168,11 @@ BOGUAN_CMS_REGION=cn-beijing
 BOGUAN_RAM_ROLE=boguan-ops
 ```
 
-在 `/home/xun/ops-python` 创建 Python 虚拟环境，并安装锁定的直接依赖：
+在 `/home/<部署用户名>/ops-python` 创建 Python 虚拟环境，并安装锁定的直接依赖：
 
 ```bash
-python3 -m venv /home/xun/ops-python
-/home/xun/ops-python/bin/pip install -r /home/xun/ops/requirements.txt
+python3 -m venv /home/<部署用户名>/ops-python
+/home/<部署用户名>/ops-python/bin/pip install -r /home/<部署用户名>/ops/requirements.txt
 ```
 
 Ubuntu 缺少 venv 时先安装 `python3-venv`。`bootstrap.sh` 只安装脚本和依赖清单，不隐式联网安装 SDK。
@@ -208,7 +209,7 @@ GitHub Actions 外部探测需要工作流合并到默认分支，并在仓库 W
 3. 安装官方 ossutil v2（当前实测 2.4.1），复制无长期密钥的实例角色配置，再设置 bucket：
 
 ```bash
-sudo install -m 640 -o root -g xun deploy/ossutilconfig.example /etc/boguan/ossutilconfig
+sudo install -m 640 -o root -g <部署用户组> deploy/ossutilconfig.example /etc/boguan/ossutilconfig
 # /etc/boguan/ops.env：BOGUAN_OSS_BUCKET=boguan-backups-20261126
 ```
 
@@ -238,7 +239,7 @@ sudo systemctl enable --now boguan-offsite.timer
 下载异地 `.db.gz` 与同名 `.sha256` 到临时目录，用下面的工具验证；绝不直接覆盖线上库：
 
 ```bash
-bash /home/xun/ops/restore-check.sh /tmp/boguan-<时间戳>.db.gz /tmp/boguan-restore-<时间戳>
+bash /home/<部署用户名>/ops/restore-check.sh /tmp/boguan-<时间戳>.db.gz /tmp/boguan-restore-<时间戳>
 ```
 
 整机恢复顺序：安装系统与运行时 → 检出确定版本 → 从安全渠道恢复私有配置 → 临时目录恢复验证 →
@@ -249,7 +250,7 @@ bash /home/xun/ops/restore-check.sh /tmp/boguan-<时间戳>.db.gz /tmp/boguan-re
 产物手动回滚（先确认没有发布任务运行）：
 
 ```bash
-cd /home/xun/boguan
+cd /home/<部署用户名>/boguan
 exec 9>.ops/deploy.lock
 flock -n 9 || exit 1
 ls -1dt releases/*/
@@ -259,7 +260,7 @@ mv -Tf dist.new dist
 sudo systemctl reset-failed boguan-web
 sudo systemctl restart boguan-web
 # 单独校验，避免探活因持锁跳过。
-bash -c 'source /home/xun/ops/lib.sh; wait_ready'
+bash -c 'source /home/<部署用户名>/ops/lib.sh; wait_ready'
 ```
 
 产物回滚不回滚数据库或 node_modules。破坏性迁移、大版本依赖升级需要独立备份及兼容性方案。
