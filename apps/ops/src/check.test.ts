@@ -1,11 +1,17 @@
-import { type Db, companies, crawlJobs, posts, sources } from "@boguan/database/ops";
+import {
+  type Db,
+  companies,
+  crawlJobs,
+  migrationsFolder,
+  posts,
+  sources,
+} from "@boguan/database/ops";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import * as schema from "@boguan/database/ops";
-import { migrationsFolder } from "@boguan/database/ops";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -1,4 +1,12 @@
-import { type Db, companies, posts, sources, tags, postTags } from "@boguan/database/ops";
+import {
+  type Db,
+  companies,
+  migrationsFolder,
+  posts,
+  sources,
+  tags,
+  postTags,
+} from "@boguan/database/ops";
 import { HIDDEN_NON_ARTICLE } from "@boguan/domain";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
@@ -6,7 +14,6 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import * as schema from "@boguan/database/ops";
-import { migrationsFolder } from "@boguan/database/ops";
 import { curate } from "./curate-lib";
 
 function freshDb(): Db {

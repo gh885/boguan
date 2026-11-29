@@ -87,7 +87,7 @@ boguan/
 │   └── search/             # 分词与 FTS 查询表达式
 ├── data/                   # 本地 SQLite 与正文文件（不进仓库）
 ├── docs/                   # 架构与决策文档
-├── architecture.test.ts    # 边界规则：谁可以 import 谁、源码零注释
+├── lint/                   # 自定义 lint 规则：源码零注释
 ├── drizzle.config.ts       # 迁移生成配置
 ├── vite.config.ts          # Vite+ 配置：fmt / lint
 └── package.json            # 只做编排，不含运行时依赖
