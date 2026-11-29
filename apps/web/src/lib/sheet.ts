@@ -1,5 +1,9 @@
-import { localizePath } from "./i18n";
+import { tagGroupOf, type TagGroupId } from "@boguan/domain";
+import { localizePath, localeRoutes, useTranslations } from "./i18n";
+import { companyDisplayName, companyZhLang, contentZhLang } from "./i18n/company";
 import type { Locale } from "./i18n/config";
+
+type Translate = ReturnType<typeof useTranslations>;
 
 export const PAGE_SIZE = 10;
 
@@ -17,6 +21,134 @@ export function pagePath(basePath: string, page: number): string {
   const base = basePath.replace(/\/$/, "") || "/";
   if (page <= 1) return base;
   return base === "/" ? `/page/${page}` : `${base}/page/${page}`;
+}
+
+export function secondPageHref(
+  basePath: string,
+  totalPages: number,
+  locale: Locale,
+): string | undefined {
+  return totalPages > 1 ? localizePath(pagePath(basePath, 2), locale) : undefined;
+}
+
+export function yearsNavHref(years: readonly { year: number }[], locale: Locale): string {
+  const latest = years[0]?.year;
+  return localizePath(latest === undefined ? "/tags" : `/year/${latest}`, locale);
+}
+
+export function pagedRoutes(
+  params: Record<string, string | number | undefined>,
+  totalPages: number,
+): ReturnType<typeof localeRoutes> {
+  return Array.from({ length: Math.max(0, totalPages - 1) }, (_, index) =>
+    localeRoutes({ ...params, page: String(index + 2) }),
+  ).flat();
+}
+
+export function tagGroupLabels(t: Translate): Record<TagGroupId, string> {
+  return {
+    ai: t("tags.group.ai"),
+    data: t("tags.group.data"),
+    architecture: t("tags.group.architecture"),
+    engineering: t("tags.group.engineering"),
+    frontend: t("tags.group.frontend"),
+    security: t("tags.group.security"),
+    other: t("tags.group.other"),
+  };
+}
+
+export interface TagSummary {
+  slug: string;
+  name: string;
+  count: number;
+}
+
+export function relatedTags(
+  candidates: readonly TagSummary[],
+  slug: string,
+  limit = 6,
+): TagSummary[] {
+  return candidates
+    .filter((candidate) => candidate.slug !== slug)
+    .filter((candidate) => tagGroupOf(candidate.slug) === tagGroupOf(slug))
+    .slice(0, limit);
+}
+
+export function hasCodeFacetGroup(
+  t: Translate,
+  locale: Locale,
+  extra: Record<string, string | number | boolean | undefined> = {},
+): IndexFacetGroup {
+  return {
+    label: t("filter.label"),
+    items: [{ label: t("filter.hasCode"), href: searchHref(locale, { ...extra, has_code: true }) }],
+  };
+}
+
+export function yearsFacetGroup(
+  t: Translate,
+  locale: Locale,
+  years: readonly { year: number; count: number }[],
+  href: (year: number) => string,
+): IndexFacetGroup | null {
+  if (years.length <= 1) return null;
+  return {
+    label: t("nav.years"),
+    items: years.map((entry) => ({
+      label: String(entry.year),
+      count: entry.count,
+      href: href(entry.year),
+    })),
+  };
+}
+
+export function tagsRail(
+  t: Translate,
+  locale: Locale,
+  tags: readonly TagSummary[],
+  labels: { title: string; allLabel?: string },
+): IndexRailModule {
+  const links = tags.map((tag) => ({
+    label: tag.name,
+    href: localizePath(`/tag/${tag.slug}`, locale),
+    count: tag.count,
+    lang: contentZhLang(locale),
+  }));
+  if (labels.allLabel === undefined) return { title: labels.title, links };
+  return {
+    title: labels.title,
+    links,
+    allHref: localizePath("/tags", locale),
+    allLabel: labels.allLabel,
+  };
+}
+
+export interface CompanySummary {
+  slug: string;
+  name: string;
+  nameEn?: string | null;
+  count: number;
+}
+
+export function companiesRail(
+  t: Translate,
+  locale: Locale,
+  companies: readonly CompanySummary[],
+  labels: { title: string; allLabel?: string },
+): IndexRailModule {
+  const links = companies.map((company) => ({
+    label: companyDisplayName(company, locale),
+    href: localizePath(`/company/${company.slug}`, locale),
+    count: company.count,
+    lang: companyZhLang(locale, company.nameEn),
+  }));
+  if (labels.allLabel === undefined) return { title: labels.title, links };
+  return {
+    title: labels.title,
+    links,
+    allHref: localizePath("/companies", locale),
+    allLabel: labels.allLabel,
+  };
 }
 
 export type SearchParams = Record<string, string | number | boolean | null | undefined>;

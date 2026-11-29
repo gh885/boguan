@@ -14,7 +14,9 @@ import {
 	useTranslations,
 } from "../../lib/i18n";
 import type { Locale } from "../../lib/i18n/config";
-import { site } from "../../lib/site";
+import { yearsNavHref } from "../../lib/sheet";
+import { localizedAbsoluteUrl } from "../../lib/site";
+import { collectionJsonLd } from "../../lib/structured-data";
 
 export const getStaticPaths = (() => localeRoutes()) satisfies GetStaticPaths;
 
@@ -28,9 +30,7 @@ const db = openWebDatabase();
 
 const summaries = editionSummaries(db);
 const years = postYears(db);
-const navYearsHref = years[0]
-	? localizePath(`/year/${years[0].year}`, locale)
-	: localizePath("/tags", locale);
+const navYearsHref = yearsNavHref(years, locale);
 
 const totalPosts = summaries.reduce((sum, row) => sum + row.count, 0);
 
@@ -62,16 +62,13 @@ const description = t("meta.editions.description");
 	locale={locale}
 	title={title}
 	description={description}
-	jsonLd={{
-		"@context": "https://schema.org",
-		"@type": "CollectionPage",
+	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: new URL(localizePath("/editions", locale), site.url).href,
-		isPartOf: { "@type": "WebSite", name: site.name, url: site.url },
-		materialType: "PublicationIssue",
+		url: localizedAbsoluteUrl("/editions", locale),
 		numberOfItems: summaries.length,
-	}}
+		materialType: "PublicationIssue",
+	})}
 >
 	<DirectorySheet
 		locale={locale}

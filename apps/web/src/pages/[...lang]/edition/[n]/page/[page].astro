@@ -9,13 +9,21 @@ import {
 	formatLongDate,
 	formatNumber,
 	localizePath,
-	localeRoutes,
 	useTranslations,
+	withPageSuffix,
 } from "../../../../../lib/i18n";
 import type { Locale } from "../../../../../lib/i18n/config";
-import { INDEX_PAGE_SIZE, pageCount, pageOffset, pagePath, type IndexRailModule } from "../../../../../lib/sheet";
+import {
+	INDEX_PAGE_SIZE,
+	pageCount,
+	pageOffset,
+	pagePath,
+	pagedRoutes,
+	yearsNavHref,
+	type IndexRailModule,
+} from "../../../../../lib/sheet";
+import { localizedAbsoluteUrl } from "../../../../../lib/site";
 import { collectionJsonLd } from "../../../../../lib/structured-data";
-import { site } from "../../../../../lib/site";
 
 export const getStaticPaths = (() => {
 	const latest = Math.max(1, editionNumberAt(new Date()) ?? 1);
@@ -23,9 +31,7 @@ export const getStaticPaths = (() => {
 	const routes = [];
 	for (let number = 1; number <= latest; number += 1) {
 		const pages = pageCount(summaries.get(number) ?? 0, INDEX_PAGE_SIZE);
-		for (let page = 2; page <= pages; page += 1) {
-			routes.push(...localeRoutes({ n: String(number), page: String(page) }));
-		}
+		routes.push(...pagedRoutes({ n: String(number) }, pages));
 	}
 	return routes;
 }) satisfies GetStaticPaths;
@@ -56,22 +62,28 @@ const { items, total } = postsByEdition(db, range, {
 const cumulative = countPosts(db, { firstSeenTo: range.endIso });
 const totalPages = pageCount(total, INDEX_PAGE_SIZE);
 const years = postYears(db);
-const navYearsHref = years[0]
-	? localizePath(`/year/${years[0].year}`, locale)
-	: localizePath("/tags", locale);
+const navYearsHref = yearsNavHref(years, locale);
 
 const isoLongDate = formatLongDate(day, locale);
 const shortDate = formatDate(day, locale);
 const dateNumber = formatNumber(locale, number);
-const title = `${t("meta.edition.title", { number: dateNumber, date: shortDate })}${t("meta.page.suffix", { page })}`;
+const title = withPageSuffix(t, t("meta.edition.title", { number: dateNumber, date: shortDate }), page);
 const description =
 	total > 0
-		? `${t("meta.edition.description", {
-				number: dateNumber,
-				date: shortDate,
-				count: formatNumber(locale, total),
-			})}${t("meta.page.suffix", { page })}`
-		: `${t("meta.edition.descriptionEmpty", { number: dateNumber, date: shortDate })}${t("meta.page.suffix", { page })}`;
+		? withPageSuffix(
+				t,
+				t("meta.edition.description", {
+					number: dateNumber,
+					date: shortDate,
+					count: formatNumber(locale, total),
+				}),
+				page,
+			)
+		: withPageSuffix(
+				t,
+				t("meta.edition.descriptionEmpty", { number: dateNumber, date: shortDate }),
+				page,
+			);
 
 const prevHref = localizePath(pagePath(`/edition/${number}`, page - 1), locale);
 const nextHref =
@@ -115,7 +127,7 @@ const rail: IndexRailModule[] = [
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: new URL(localizePath(pagePath(`/edition/${number}`, page), locale), site.url).href,
+		url: localizedAbsoluteUrl(pagePath(`/edition/${number}`, page), locale),
 		items,
 	})}
 >

@@ -43,6 +43,16 @@ export function useTranslations(locale: Locale) {
   return (key: MessageKey, params?: MessageParams): string => translate(locale, key, params);
 }
 
+export type Translate = ReturnType<typeof useTranslations>;
+
+export function contentLang(lang: string | null | undefined, locale: Locale): string | undefined {
+  return lang && lang !== locale ? lang : undefined;
+}
+
+export function withPageSuffix(t: Translate, text: string, page: number): string {
+  return `${text}${t("meta.page.suffix", { page })}`;
+}
+
 const pluralRules = new Map<Locale, Intl.PluralRules>();
 
 export type CountUnit = "articles" | "companies" | "tags";
@@ -68,18 +78,6 @@ export function formatCount(locale: Locale, unit: CountUnit, count: number): str
   return form === "one"
     ? translate(locale, "count.tags.one", { count })
     : translate(locale, "count.tags.other", { count });
-}
-
-const listFormatters = new Map<Locale, Intl.ListFormat>();
-
-export function formatList(locale: Locale, items: readonly string[]): string {
-  if (items.length === 0) return "";
-  let formatter = listFormatters.get(locale);
-  if (!formatter) {
-    formatter = new Intl.ListFormat(locale, { style: "long", type: "conjunction" });
-    listFormatters.set(locale, formatter);
-  }
-  return formatter.format(items);
 }
 
 const dateFormatters = new Map<Locale, Intl.DateTimeFormat>();
@@ -210,4 +208,11 @@ export function localeRoutes(
     params: { ...params, lang: locale === defaultLocale ? undefined : pathSegment(locale) },
     props: { locale },
   }));
+}
+
+export function withProps<T extends object>(
+  routes: LocaleRoute[],
+  props: T,
+): (LocaleRoute & { props: LocaleRoute["props"] & T })[] {
+  return routes.map((route) => ({ ...route, props: { ...route.props, ...props } }));
 }

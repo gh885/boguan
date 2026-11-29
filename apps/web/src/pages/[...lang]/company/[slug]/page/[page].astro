@@ -3,7 +3,7 @@ import { companyBySlug, companyCards, companyTopTags, openWebDatabase, postYears
 import type { GetStaticPaths } from "astro";
 import BaseLayout from "../../../../../layouts/BaseLayout.astro";
 import CompanyView from "../../../../../components/views/CompanyView.astro";
-import { localizePath, localeRoutes, useTranslations } from "../../../../../lib/i18n";
+import { localizePath, useTranslations, withPageSuffix } from "../../../../../lib/i18n";
 import { companyDisplayName } from "../../../../../lib/i18n/company";
 import type { Locale } from "../../../../../lib/i18n/config";
 import {
@@ -11,9 +11,11 @@ import {
 	pageCount,
 	pageOffset,
 	pagePath,
+	pagedRoutes,
+	yearsNavHref,
 } from "../../../../../lib/sheet";
+import { localizedAbsoluteUrl } from "../../../../../lib/site";
 import { collectionJsonLd } from "../../../../../lib/structured-data";
-import { site } from "../../../../../lib/site";
 
 interface Props {
 	locale: Locale;
@@ -22,12 +24,9 @@ interface Props {
 export const getStaticPaths = (() => {
 	const db = openWebDatabase();
 	const companies = companyCards(db);
-	return companies.flatMap((company) => {
-		const pages = pageCount(company.count, INDEX_PAGE_SIZE);
-		return Array.from({ length: Math.max(0, pages - 1) }, (_, index) => index + 2).flatMap((page) =>
-			localeRoutes({ slug: company.slug, page: String(page) }),
-		);
-	});
+	return companies.flatMap((company) =>
+		pagedRoutes({ slug: company.slug }, pageCount(company.count, INDEX_PAGE_SIZE)),
+	);
 }) satisfies GetStaticPaths;
 
 const { locale } = Astro.props;
@@ -46,12 +45,10 @@ const { items, total } = postsByCompany(db, slug, {
 	offset: pageOffset(page, INDEX_PAGE_SIZE),
 });
 const totalPages = pageCount(total, INDEX_PAGE_SIZE);
-const navYearsHref = years[0]
-	? localizePath(`/year/${years[0].year}`, locale)
-	: localizePath("/tags", locale);
+const navYearsHref = yearsNavHref(years, locale);
 const name = companyDisplayName(company, locale);
-const title = `${t("meta.company.title", { name })}${t("meta.page.suffix", { page })}`;
-const description = `${t("meta.company.description", { name })}${t("meta.page.suffix", { page })}`;
+const title = withPageSuffix(t, t("meta.company.title", { name }), page);
+const description = withPageSuffix(t, t("meta.company.description", { name }), page);
 
 const prevHref = localizePath(pagePath(`/company/${slug}`, page - 1), locale);
 const nextHref =
@@ -67,7 +64,7 @@ const nextHref =
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: new URL(localizePath(pagePath(`/company/${slug}`, page), locale), site.url).href,
+		url: localizedAbsoluteUrl(pagePath(`/company/${slug}`, page), locale),
 		items,
 	})}
 >

@@ -1,0 +1,44 @@
+---
+import { useTranslations } from "../../lib/i18n";
+import type { Locale } from "../../lib/i18n/config";
+import Icon from "../ui/Icon.astro";
+
+interface Props {
+  locale: Locale;
+  class: string;
+  pageOf: string;
+  prevHref?: string;
+  nextHref?: string;
+}
+
+const { locale, class: className, pageOf, prevHref, nextHref } = Astro.props;
+const t = useTranslations(locale);
+---
+
+<nav class={className} aria-label={t("pagination.label")}>
+  <span>{pageOf}</span>
+  <div class={`${className}-links`}>
+    {prevHref ? (
+      <a href={prevHref} rel="prev">
+        <Icon name="arrow-left" size={13} />
+        <span>{t("pagination.previous")}</span>
+      </a>
+    ) : (
+      <span class="is-disabled" aria-disabled="true">
+        <Icon name="arrow-left" size={13} />
+        <span>{t("pagination.previous")}</span>
+      </span>
+    )}
+    {nextHref ? (
+      <a href={nextHref} rel="next">
+        <span>{t("pagination.next")}</span>
+        <Icon name="arrow-right" size={13} />
+      </a>
+    ) : (
+      <span class="is-disabled" aria-disabled="true">
+        <span>{t("pagination.next")}</span>
+        <Icon name="arrow-right" size={13} />
+      </span>
+    )}
+  </div>
+</nav>

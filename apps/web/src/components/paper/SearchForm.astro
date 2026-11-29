@@ -1,0 +1,36 @@
+---
+import { useTranslations } from "../../lib/i18n";
+import type { Locale } from "../../lib/i18n/config";
+import { searchHref } from "../../lib/sheet";
+import Icon from "../ui/Icon.astro";
+
+interface Props {
+  locale: Locale;
+  class: string;
+  inputId: string;
+  value?: string;
+  hidden?: Record<string, string>;
+}
+
+const { locale, class: className, inputId, value, hidden = {} } = Astro.props;
+const t = useTranslations(locale);
+---
+
+<form class={className} action={searchHref(locale)} method="get" role="search">
+  <label class="visually-hidden" for={inputId}>{t("search.placeholder")}</label>
+  <input
+    id={inputId}
+    name="q"
+    type="search"
+    value={value}
+    placeholder={t("search.placeholder")}
+    autocomplete="off"
+    spellcheck="false"
+  />
+  {Object.entries(hidden).map(([name, hiddenValue]) => (
+    <input type="hidden" name={name} value={hiddenValue} />
+  ))}
+  <button type="submit" aria-label={t("search.title")}>
+    <Icon name="search" size={16} />
+  </button>
+</form>

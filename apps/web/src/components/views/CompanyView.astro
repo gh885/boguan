@@ -1,9 +1,18 @@
 ---
 import { CompanyCard, PostCard as PostCardData, TagCard } from "@boguan/database/web-read";
 import { formatCount, localizePath, useTranslations } from "../../lib/i18n";
-import { companyDisplayName } from "../../lib/i18n/company";
+import { companyDisplayName, companyZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
-import { INDEX_PAGE_SIZE, searchHref, type IndexFacetGroup, type IndexRailModule } from "../../lib/sheet";
+import {
+  INDEX_PAGE_SIZE,
+  companiesRail,
+  hasCodeFacetGroup,
+  searchHref,
+  tagsRail,
+  yearsFacetGroup,
+  type IndexFacetGroup,
+  type IndexRailModule,
+} from "../../lib/sheet";
 import IndexSheet from "../sheets/IndexSheet.astro";
 
 interface Props {
@@ -36,43 +45,22 @@ const {
 const t = useTranslations(locale);
 const name = companyDisplayName(company, locale);
 
-const facets: IndexFacetGroup[] = [
-  {
-    label: t("filter.label"),
-    items: [
-      {
-        label: t("filter.hasCode"),
-        href: searchHref(locale, { company: company.slug, has_code: true }),
-      },
-    ],
-  },
-];
+const facets: IndexFacetGroup[] = [hasCodeFacetGroup(t, locale, { company: company.slug })];
 
-if (years.length > 1) {
-  facets.push({
-    label: t("nav.years"),
-    items: years.map((entry) => ({
-      label: String(entry.year),
-      count: entry.count,
-      href: searchHref(locale, { company: company.slug, year: entry.year }),
-    })),
-  });
-}
+const yearsGroup = yearsFacetGroup(t, locale, years, (year) =>
+  searchHref(locale, { company: company.slug, year }),
+);
+if (yearsGroup) facets.push(yearsGroup);
 
 const rail: IndexRailModule[] = [];
 
 if (topTags.length > 0) {
-  rail.push({
-    title: t("company.topTechnologies"),
-    links: topTags.map((tag) => ({
-      label: tag.name,
-      href: localizePath(`/tag/${tag.slug}`, locale),
-      count: tag.count,
-      lang: locale === "en" ? "zh-CN" : undefined,
-    })),
-    allHref: localizePath("/tags", locale),
-    allLabel: t("nav.viewAllTags"),
-  });
+  rail.push(
+    tagsRail(t, locale, topTags, {
+      title: t("company.topTechnologies"),
+      allLabel: t("nav.viewAllTags"),
+    }),
+  );
 }
 
 rail.push({
@@ -90,7 +78,7 @@ rail.push({
 	kicker={t("index.kicker.company")}
 	current="companies"
 	title={name}
-	titleLang={locale === "en" && !company.nameEn ? "zh-CN" : undefined}
+	titleLang={companyZhLang(locale, company.nameEn)}
 	facts={[formatCount(locale, "articles", total)]}
 	posts={posts}
 	total={total}

@@ -1,6 +1,6 @@
 ---
 import { PostCard } from "@boguan/database/web-read";
-import { formatDate, localizePath, useTranslations } from "../../lib/i18n";
+import { contentLang as contentLangOf, formatDate, localizePath, useTranslations } from "../../lib/i18n";
 import { companyDisplayName } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
 import type {
@@ -11,9 +11,9 @@ import type {
 } from "../../lib/sheet";
 import "../../styles/theme/paper.css";
 import "../../styles/pages/index-sheet.css";
-import Icon from "../ui/Icon.astro";
 import PaperFooter from "../paper/PaperFooter.astro";
 import PaperRunningHead from "../paper/PaperRunningHead.astro";
+import PaperPager from "../paper/PaperPager.astro";
 import PaperSectionHead from "../paper/PaperSectionHead.astro";
 
 interface Props {
@@ -75,6 +75,7 @@ const {
 } = Astro.props;
 
 const t = useTranslations(locale);
+const emptyText = emptyBody ?? t("search.noQuery.body");
 const startNumber = (page - 1) * pageSize + 1;
 const pad = total >= 100 ? 3 : 2;
 const numberFor = (index: number) => String(startNumber + index).padStart(pad, "0");
@@ -113,8 +114,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 										<li>
 											{item.active ? (
 												item.removeHref ? (
-													<a
-														class="index-facet is-active"
+													<a class:list={["index-facet", { "is-active": item.active }]}
 														href={item.removeHref}
 														aria-label={t("filter.remove", { label: item.label })}
 													>
@@ -127,7 +127,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 														</span>
 													</a>
 												) : (
-													<span class="index-facet is-active" aria-current="true">
+													<span class:list={["index-facet", { "is-active": item.active }]} aria-current="true">
 														<span lang={item.lang}>{item.label}</span>
 														{item.count !== undefined && (
 															<span class="index-facetcount">{item.count}</span>
@@ -136,7 +136,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 												)
 											) : (
 												<a class="index-facet" href={item.href}>
-													<span>{item.label}</span>
+													<span lang={item.lang}>{item.label}</span>
 													{item.count !== undefined && (
 														<span class="index-facetcount">{item.count}</span>
 													)}
@@ -165,7 +165,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 					posts.length > 0 ? (
 						<ol class="index-list" role="list" start={startNumber}>
 							{posts.map((post, index) => {
-								const contentLang = post.lang !== locale ? post.lang : undefined;
+								const contentLang = contentLangOf(post.lang, locale);
 								const companyName = companyDisplayName(
 									{ name: post.companyName, nameEn: post.companyNameEn },
 									locale,
@@ -213,7 +213,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 					) : (
 						<div class="index-empty">
 							<h2>{emptyTitle ?? t("list.empty")}</h2>
-							{emptyBody && <p>{emptyBody}</p>}
+							{emptyText && <p>{emptyText}</p>}
 							{emptyAction && (
 								<a class="index-empty-action" href={emptyAction.href}>
 									{emptyAction.label} →
@@ -225,33 +225,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 
 				{
 					totalPages > 1 && (
-						<nav class="index-pager" aria-label={t("pagination.label")}>
-							<span>{pageOf}</span>
-							<div class="index-pager-links">
-								{prevHref ? (
-									<a href={prevHref} rel="prev">
-										<Icon name="arrow-left" size={13} />
-										<span>{t("pagination.previous")}</span>
-									</a>
-								) : (
-									<span class="is-disabled" aria-disabled="true">
-										<Icon name="arrow-left" size={13} />
-										<span>{t("pagination.previous")}</span>
-									</span>
-								)}
-								{nextHref ? (
-									<a href={nextHref} rel="next">
-										<span>{t("pagination.next")}</span>
-										<Icon name="arrow-right" size={13} />
-									</a>
-								) : (
-									<span class="is-disabled" aria-disabled="true">
-										<span>{t("pagination.next")}</span>
-										<Icon name="arrow-right" size={13} />
-									</span>
-								)}
-							</div>
-						</nav>
+						<PaperPager locale={locale} class="index-pager" pageOf={pageOf} prevHref={prevHref} nextHref={nextHref} />
 					)
 				}
 			</section>

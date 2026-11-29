@@ -1,9 +1,18 @@
 ---
 import { CompanyCard, PostCard as PostCardData, TagCard } from "@boguan/database/web-read";
 import { formatCount, localizePath, useTranslations } from "../../lib/i18n";
-import { companyDisplayName } from "../../lib/i18n/company";
+import { companyDisplayName, companyZhLang, contentZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
-import { INDEX_PAGE_SIZE, searchHref, type IndexFacetGroup, type IndexRailModule } from "../../lib/sheet";
+import {
+  INDEX_PAGE_SIZE,
+  companiesRail,
+  hasCodeFacetGroup,
+  searchHref,
+  tagsRail,
+  yearsFacetGroup,
+  type IndexFacetGroup,
+  type IndexRailModule,
+} from "../../lib/sheet";
 import IndexSheet from "../sheets/IndexSheet.astro";
 
 interface Props {
@@ -37,55 +46,26 @@ const {
 } = Astro.props;
 const t = useTranslations(locale);
 
-const facets: IndexFacetGroup[] = [
-  {
-    label: t("filter.label"),
-    items: [
-      {
-        label: t("filter.hasCode"),
-        href: searchHref(locale, { tag: tag.slug, has_code: true }),
-      },
-    ],
-  },
-];
+const facets: IndexFacetGroup[] = [hasCodeFacetGroup(t, locale, { tag: tag.slug })];
 
-if (years.length > 1) {
-  facets.push({
-    label: t("nav.years"),
-    items: years.map((entry) => ({
-      label: String(entry.year),
-      count: entry.count,
-      href: searchHref(locale, { tag: tag.slug, year: entry.year }),
-    })),
-  });
-}
+const yearsGroup = yearsFacetGroup(t, locale, years, (year) =>
+  searchHref(locale, { tag: tag.slug, year }),
+);
+if (yearsGroup) facets.push(yearsGroup);
 
 const rail: IndexRailModule[] = [];
 
 if (companies.length > 0) {
-  rail.push({
-    title: t("tag.companies"),
-    links: companies.map((company) => ({
-      label: companyDisplayName(company, locale),
-      href: localizePath(`/company/${company.slug}`, locale),
-      count: company.count,
-      lang: locale === "en" && !company.nameEn ? "zh-CN" : undefined,
-    })),
-  });
+  rail.push(companiesRail(t, locale, companies, { title: t("tag.companies") }));
 }
 
 if (relatedTags.length > 0) {
-  rail.push({
-    title: t("index.relatedTags"),
-    links: relatedTags.map((related) => ({
-      label: related.name,
-      href: localizePath(`/tag/${related.slug}`, locale),
-      count: related.count,
-      lang: locale === "en" ? "zh-CN" : undefined,
-    })),
-    allHref: localizePath("/tags", locale),
-    allLabel: t("nav.viewAllTags"),
-  });
+  rail.push(
+    tagsRail(t, locale, relatedTags, {
+      title: t("index.relatedTags"),
+      allLabel: t("nav.viewAllTags"),
+    }),
+  );
 }
 
 const facts = [formatCount(locale, "articles", total)];
@@ -96,7 +76,7 @@ const facts = [formatCount(locale, "articles", total)];
 	kicker={t("index.kicker.tag")}
 	current="tags"
 	title={tag.name}
-	titleLang={locale === "en" ? "zh-CN" : undefined}
+	titleLang={contentZhLang(locale)}
 	facts={facts}
 	posts={posts}
 	total={total}
@@ -108,6 +88,5 @@ const facts = [formatCount(locale, "articles", total)];
 	facets={facets}
 	rail={rail}
 	emptyTitle={t("list.empty")}
-	emptyBody={t("search.noQuery.body")}
 	navYearsHref={navYearsHref}
 />

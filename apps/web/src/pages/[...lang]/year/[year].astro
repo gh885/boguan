@@ -3,11 +3,11 @@ import { openWebDatabase, postYears, postsByYear, topCompaniesByYear, topTagsByY
 import type { GetStaticPaths } from "astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import YearView from "../../../components/views/YearView.astro";
-import { localizePath, localeRoutes, useTranslations } from "../../../lib/i18n";
+import { localizePath, localeRoutes, useTranslations, withProps } from "../../../lib/i18n";
 import type { Locale } from "../../../lib/i18n/config";
-import { INDEX_PAGE_SIZE, pageCount, pagePath } from "../../../lib/sheet";
+import { INDEX_PAGE_SIZE, pageCount, secondPageHref } from "../../../lib/sheet";
+import { localizedAbsoluteUrl } from "../../../lib/site";
 import { collectionJsonLd } from "../../../lib/structured-data";
-import { site } from "../../../lib/site";
 
 interface Props {
 	locale: Locale;
@@ -16,12 +16,7 @@ interface Props {
 
 export const getStaticPaths = (() => {
 	const years = postYears(openWebDatabase());
-	return years.flatMap((entry) =>
-		localeRoutes({ year: String(entry.year) }).map((route) => ({
-			...route,
-			props: { ...route.props, years },
-		})),
-	);
+	return years.flatMap((entry) => withProps(localeRoutes({ year: String(entry.year) }), { years }));
 }) satisfies GetStaticPaths;
 
 const { locale, years } = Astro.props;
@@ -39,17 +34,18 @@ const totalPages = pageCount(total, INDEX_PAGE_SIZE);
 const navYearsHref = localizePath(`/year/${year}`, locale);
 const title = t("meta.year.title", { year });
 const description = t("meta.year.description", { year });
+const pageTwoHref = secondPageHref(`/year/${year}`, totalPages, locale);
 ---
 
 <BaseLayout
 	locale={locale}
 	title={title}
 	description={description}
-	nextHref={totalPages > 1 ? localizePath(pagePath(`/year/${year}`, 2), locale) : undefined}
+	nextHref={pageTwoHref}
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: new URL(localizePath(`/year/${year}`, locale), site.url).href,
+		url: localizedAbsoluteUrl(`/year/${year}`, locale),
 		items,
 	})}
 >
@@ -63,7 +59,7 @@ const description = t("meta.year.description", { year });
 		total={total}
 		page={1}
 		totalPages={totalPages}
-		nextHref={totalPages > 1 ? localizePath(pagePath(`/year/${year}`, 2), locale) : undefined}
+		nextHref={pageTwoHref}
 		navYearsHref={navYearsHref}
 	/>
 </BaseLayout>

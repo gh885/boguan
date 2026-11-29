@@ -8,7 +8,6 @@ import {
   alternateLinks,
   formatCount,
   formatDate,
-  formatList,
   formatLongDate,
   formatNumber,
   localizePath,
@@ -120,11 +119,6 @@ describe("formatCount / formatList", () => {
     expect(companyDisplayName({ name: "美团", nameEn: "Meituan" }, "en")).toBe("Meituan");
     expect(companyDisplayName({ name: "美团", nameEn: "Meituan" }, "zh-CN")).toBe("美团");
     expect(companyDisplayName({ name: "美团", nameEn: null }, "en")).toBe("美团");
-  });
-
-  it("列表连接符跟随语言", () => {
-    expect(formatList("en", ["A", "B", "C"])).toContain("and");
-    expect(formatList("zh-CN", ["A", "B", "C"])).toContain("、");
   });
 });
 

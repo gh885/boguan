@@ -6,7 +6,7 @@ import HomeNewspaper from "../../components/sheets/HomeNewspaper.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
 import type { Locale } from "../../lib/i18n/config";
-import { PAGE_SIZE, pageCount, pagePath, searchHref } from "../../lib/sheet";
+import { PAGE_SIZE, pageCount, secondPageHref, searchHref, yearsNavHref } from "../../lib/sheet";
 import { homeJsonLd } from "../../lib/structured-data";
 import { site } from "../../lib/site";
 
@@ -26,9 +26,7 @@ const topics = tagIndex(db)
 	.filter((tag) => isIndexableCollection(tag.count))
 	.slice(0, 3);
 const years = postYears(db);
-const yearHref = years[0]
-	? localizePath(`/year/${years[0].year}`, locale)
-	: localizePath("/tags", locale);
+const navYearsHref = yearsNavHref(years, locale);
 
 const totalPages = pageCount(total);
 
@@ -41,7 +39,7 @@ const editionNew = editionWindow
 		})
 	: 0;
 const description = t("meta.home.description");
-const nextHref = totalPages > 1 ? localizePath(pagePath("/", 2), locale) : undefined;
+const nextHref = secondPageHref("/", totalPages, locale);
 ---
 
 <BaseLayout
@@ -65,7 +63,7 @@ const nextHref = totalPages > 1 ? localizePath(pagePath("/", 2), locale) : undef
 		page={1}
 		totalPages={totalPages}
 		nextHref={nextHref}
-		yearHref={yearHref}
+		navYearsHref={navYearsHref}
 		editionNumber={editionNumber}
 		editionNew={editionNew}
 	/>

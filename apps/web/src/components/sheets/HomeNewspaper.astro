@@ -8,17 +8,20 @@ import {
   formatNumber,
   localizePath,
   useTranslations,
-  type MessageKey,
+  contentLang as contentLangOf,
 } from "../../lib/i18n";
-import { companyDisplayName } from "../../lib/i18n/company";
+import { companyDisplayName, contentZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
-import { searchHref } from "../../lib/sheet";
+import { searchHref, tagGroupLabels } from "../../lib/sheet";
 import { site } from "../../lib/site";
 import "../../styles/theme/paper.css";
 import "../../styles/pages/home.css";
 import Icon from "../ui/Icon.astro";
 import LanguageSwitch from "../ui/LanguageSwitch.astro";
 import PaperFooter from "../paper/PaperFooter.astro";
+import PaperNav from "../paper/PaperNav.astro";
+import PaperPager from "../paper/PaperPager.astro";
+import SearchForm from "../paper/SearchForm.astro";
 import ThemeToggle from "../ui/ThemeToggle.astro";
 
 interface Props {
@@ -32,7 +35,7 @@ interface Props {
   editionNew: number;
   prevHref?: string;
   nextHref?: string;
-  yearHref?: string;
+  navYearsHref?: string;
 }
 
 const {
@@ -46,14 +49,13 @@ const {
   editionNew,
   prevHref,
   nextHref,
-  yearHref,
+  navYearsHref,
 } = Astro.props;
 
 const t = useTranslations(locale);
 const homeHref = localizePath("/", locale);
 const companiesHref = localizePath("/companies", locale);
 const tagsHref = localizePath("/tags", locale);
-const yearsHref = yearHref ?? tagsHref;
 const editionsHref = localizePath("/editions", locale);
 const editionNo = formatNumber(locale, editionNumber);
 const editionHref = localizePath(`/edition/${editionNumber}`, locale);
@@ -66,15 +68,16 @@ const issueWithPage = page > 1 ? `${issue} · ${t("home.page", { page })}` : iss
 const latestMark = t("home.latestMark", { count: String(items.length).padStart(2, "0") });
 const pageOf = t("pagination.pageOf", { page, total: totalPages });
 
-const leadLang = lead && lead.lang !== locale ? lead.lang : undefined;
+const leadLang = lead ? contentLangOf(lead.lang, locale) : undefined;
 const leadCompanyName = lead
   ? companyDisplayName({ name: lead.companyName, nameEn: lead.companyNameEn }, locale)
   : "";
 const leadCompanyHref = lead ? localizePath(`/company/${lead.companySlug}`, locale) : "";
 
+const groupLabels = tagGroupLabels(t);
 const topicItems = topics.map((topic) => ({
   ...topic,
-  group: t(`tags.group.${tagGroupOf(topic.slug)}` as MessageKey),
+  group: groupLabels[tagGroupOf(topic.slug)],
 }));
 ---
 
@@ -101,28 +104,9 @@ const topicItems = topics.map((topic) => ({
 		<div class="home-rule"></div>
 
 		<div class="home-navrow">
-			<nav class="home-nav" aria-label={t("nav.primary")}>
-				<a href={homeHref} aria-current={page === 1 ? "page" : undefined}>{t("breadcrumb.home")}</a>
-				<a href={companiesHref}>{t("nav.companies")}</a>
-				<a href={tagsHref}>{t("nav.tags")}</a>
-				<a href={yearsHref}>{t("nav.years")}</a>
-				<a href={editionsHref}>{t("nav.editions")}</a>
-			</nav>
+			<PaperNav locale={locale} class="home-nav" current={page === 1 ? "home" : undefined} navYearsHref={navYearsHref} />
 
-			<form class="home-search paper-search" action={searchHref(locale)} method="get" role="search">
-				<label class="visually-hidden" for="home-search-input">{t("search.placeholder")}</label>
-				<input
-					id="home-search-input"
-					name="q"
-					type="search"
-					placeholder={t("search.placeholder")}
-					autocomplete="off"
-					spellcheck="false"
-				/>
-				<button type="submit" aria-label={t("search.title")}>
-					<Icon name="search" size={16} />
-				</button>
-			</form>
+			<SearchForm locale={locale} class="home-search paper-search" inputId="home-search-input" />
 
 			<div class="home-utility paper-utility">
 				<ThemeToggle locale={locale} />
@@ -185,7 +169,7 @@ const topicItems = topics.map((topic) => ({
 											<h3>
 												<a
 													href={localizePath(`/tag/${topic.slug}`, locale)}
-													lang={locale === "en" ? "zh-CN" : undefined}>{topic.name}</a>
+													lang={contentZhLang(locale)}>{topic.name}</a>
 											</h3>
 											<p>{formatCount(locale, "articles", topic.count)} · {topic.group}</p>
 										</div>
@@ -213,7 +197,7 @@ const topicItems = topics.map((topic) => ({
 				items.length > 0 ? (
 					<div class="home-grid">
 						{items.map((post, index) => {
-							const contentLang = post.lang !== locale ? post.lang : undefined;
+							const contentLang = contentLangOf(post.lang, locale);
 							const companyName = companyDisplayName(
 								{ name: post.companyName, nameEn: post.companyNameEn },
 								locale,
@@ -261,33 +245,7 @@ const topicItems = topics.map((topic) => ({
 				)
 			}
 
-			<nav class="home-pagination" aria-label={t("pagination.label")}>
-				<span>{pageOf}</span>
-				<div class="home-pagination-links">
-					{prevHref ? (
-						<a href={prevHref} rel="prev">
-							<Icon name="arrow-left" size={13} />
-							<span>{t("pagination.previous")}</span>
-						</a>
-					) : (
-						<span class="is-disabled" aria-disabled="true">
-							<Icon name="arrow-left" size={13} />
-							<span>{t("pagination.previous")}</span>
-						</span>
-					)}
-					{nextHref ? (
-						<a href={nextHref} rel="next">
-							<span>{t("pagination.next")}</span>
-							<Icon name="arrow-right" size={13} />
-						</a>
-					) : (
-						<span class="is-disabled" aria-disabled="true">
-							<span>{t("pagination.next")}</span>
-							<Icon name="arrow-right" size={13} />
-						</span>
-					)}
-				</div>
-			</nav>
+			<PaperPager locale={locale} class="home-pagination" pageOf={pageOf} prevHref={prevHref} nextHref={nextHref} />
 		</section>
 
 		<PaperFooter locale={locale} note={issue} />
