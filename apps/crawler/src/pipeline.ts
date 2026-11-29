@@ -27,11 +27,10 @@ import { adapterFor } from "./adapters";
 import type { AdapterContext, SourceAdapter } from "./adapters/types";
 import { PoliteFetcher } from "./fetch";
 import { normalizePost, type NormalizedPost } from "./normalize";
-import type { Detail } from "./types";
+import type { Detail, ListItem, TagRef } from "./types";
 
 const bodies = openBodyStore();
 import { ruleTags } from "@boguan/catalog";
-import type { ListItem, TagRef } from "./types";
 
 export type CrawlMode = "incremental" | "backfill";
 
