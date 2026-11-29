@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { type Db, httpCache } from "@boguan/database/crawler";
-import { originOf } from "@boguan/domain";
+import { originOf, sameSite } from "@boguan/domain";
 import { eq } from "drizzle-orm";
 import { FetchError, errorMessage } from "./errors";
 import { RobotsCache } from "./robots";
@@ -208,6 +208,35 @@ export class PoliteFetcher {
           redirect: "follow",
           signal: AbortSignal.timeout(this.timeoutMs),
         });
+
+        const finalUrl = response.url;
+        if (finalUrl && finalUrl !== url) {
+          if (!sameSite(finalUrl, url)) {
+            return {
+              url,
+              status: 0,
+              text: null,
+              notModified: false,
+              denied: false,
+              error: `重定向离开来源站点：${url} → ${finalUrl}`,
+            };
+          }
+          const finalOrigin = originOf(finalUrl);
+          if (finalOrigin) {
+            const finalRules = await this.robots.rules(finalOrigin);
+            if (!finalRules.isAllowed(finalUrl)) {
+              this.stats.denied += 1;
+              return {
+                url,
+                status: 0,
+                text: null,
+                notModified: false,
+                denied: true,
+                error: `robots: ${finalRules.note}`,
+              };
+            }
+          }
+        }
 
         if (response.status === 304) {
           this.stats.notModified += 1;

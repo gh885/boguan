@@ -105,6 +105,7 @@ export const crawlSource = Effect.fnUntraced(function* (
 
   fetcher.resetStats();
   const unmapped = new Set<string>();
+  const offSite = new Set<string>();
   const seen = new Set<string>();
   const commitEnv: CommitEnv = { db, bodies, resolver: new TagResolver(db), unmapped };
   let watermark = source.watermarkAt;
@@ -242,7 +243,12 @@ export const crawlSource = Effect.fnUntraced(function* (
       for (const item of items) {
         const decision = planDecision({ item, page }, env);
 
-        if (decision._tag === "Skip") continue;
+        if (decision._tag === "Skip") {
+          if (decision.reason === "off-site" && decision.canonicalUrl) {
+            offSite.add(decision.canonicalUrl);
+          }
+          continue;
+        }
 
         let outcome: CommitOutcome;
         if (decision._tag === "UnchangedNoWrite") {
@@ -342,6 +348,12 @@ export const crawlSource = Effect.fnUntraced(function* (
   if (unmapped.size > 0) {
     yield* log(
       `  [${source.slug}] 未映射的源站标签（需要人工加映射）：${[...unmapped].join("、")}`,
+    );
+  }
+
+  if (offSite.size > 0) {
+    yield* log(
+      `  [${source.slug}] 跳过 ${offSite.size} 条站外候选（与来源不同站）：${[...offSite].slice(0, 5).join("、")}`,
     );
   }
 

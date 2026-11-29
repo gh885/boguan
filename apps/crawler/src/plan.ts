@@ -1,4 +1,4 @@
-import { canonicalizeUrl } from "@boguan/domain";
+import { canonicalizeUrl, sameSite } from "@boguan/domain";
 import { normalizePost, type NormalizedPost } from "./normalize";
 import type { Candidate, KnownPost, ListItem } from "./types";
 
@@ -21,7 +21,7 @@ export type Decision =
   | {
       readonly _tag: "Skip";
       readonly canonicalUrl: string | null;
-      readonly reason: "invalid-url" | "duplicate-in-run";
+      readonly reason: "invalid-url" | "duplicate-in-run" | "off-site";
     }
   | {
       readonly _tag: "UnchangedNoWrite";
@@ -53,6 +53,9 @@ export function planDecision(candidate: Candidate, env: PlanEnv): Decision {
   const canonicalUrl = canonicalizeUrl(item.url, env.facts.base);
   if (!canonicalUrl) {
     return { _tag: "Skip", canonicalUrl: null, reason: "invalid-url" };
+  }
+  if (!sameSite(canonicalUrl, env.facts.base)) {
+    return { _tag: "Skip", canonicalUrl, reason: "off-site" };
   }
   if (env.seen.has(canonicalUrl)) {
     return { _tag: "Skip", canonicalUrl, reason: "duplicate-in-run" };

@@ -69,6 +69,39 @@ export function originOf(url: string): string | null {
   }
 }
 
+const MULTIPART_SUFFIXES = new Set([
+  "com.cn",
+  "net.cn",
+  "org.cn",
+  "gov.cn",
+  "edu.cn",
+  "co.uk",
+  "com.hk",
+  "com.tw",
+  "co.jp",
+  "com.au",
+]);
+
+export function siteOf(url: string): string | null {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return null;
+  }
+  const labels = host.split(".").filter((label) => label.length > 0);
+  if (labels.length <= 2) return labels.join(".") || null;
+  const lastTwo = labels.slice(-2).join(".");
+  if (MULTIPART_SUFFIXES.has(lastTwo)) return labels.slice(-3).join(".");
+  return lastTwo;
+}
+
+export function sameSite(a: string, b: string): boolean {
+  const siteA = siteOf(a);
+  const siteB = siteOf(b);
+  return !!siteA && !!siteB && siteA === siteB;
+}
+
 export function titleNorm(title: string): string {
   return title
     .normalize("NFKC")
