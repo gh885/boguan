@@ -129,19 +129,19 @@ def classify(previous, target):
             manual.append((path, "数据库启动或迁移执行机制变更需人工审批"))
         elif path in {"deploy/ops/test_ops.py", "deploy/ops/test_deploy_policy.py", "deploy/ops/external-check.sh"}:
             continue
-        elif path.startswith(("apps/", "packages/", "docs/")) or (
+        elif path.startswith(("apps/", "packages/", "docs/", "lint/")) or (
             path.startswith("deploy/") and path.endswith(".md")
         ) or path in {
             "README.md",
             "CONTRIBUTING.md",
             "AGENTS.md",
             "DESIGN.md",
-            "architecture.test.ts",
             "drizzle.config.ts",
             "tsconfig.json",
             "vite.config.ts",
             "x18n.config.ts",
             ".gitattributes",
+            ".gitignore",
         }:
             continue
         else:
