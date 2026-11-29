@@ -49,14 +49,14 @@ log "pre-migration backup verified: $BACKUP"
 cp -- "$TEMP_DB" "$STAGE"
 export BOGUAN_DB="$STAGE"
 log 'migration preflight: apply on isolated database copy'
-bun apps/ops/src/init.ts
+bun apps/ops/src/commands/init.ts
 verify_database "$STAGE"
-bun apps/ops/src/init.ts
+bun apps/ops/src/commands/init.ts
 verify_database "$STAGE"
 export BOGUAN_DB="$DB"
 log 'migration preflight passed; applying to production database'
 DATABASE_CHANGED=1
-bun apps/ops/src/init.ts
+bun apps/ops/src/commands/init.ts
 verify_database "$DB"
 if ! probe_site "$LOCAL_URL"; then
   log 'current release is incompatible with migrated database'

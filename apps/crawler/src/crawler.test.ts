@@ -28,11 +28,11 @@ import {
   juejinRequestCursor,
   parseJuejinList,
 } from "./adapters/juejin";
-import { requirePageText, type FetchedPage } from "./fetch";
-import { TagResolver } from "./tags";
-import { parseSitemapUrls } from "./sitemap";
-import { normalizePost } from "./normalize";
-import { touchPost, type CommitEnv } from "./commit";
+import { requirePageText, type FetchedPage } from "./net/fetch";
+import { TagResolver } from "./persist/tags";
+import { parseSitemapUrls } from "./net/sitemap";
+import { normalizePost } from "./content/normalize";
+import { touchPost, type CommitEnv } from "./persist/commit";
 import { ruleTags } from "@boguan/catalog";
 
 function freshDb(): Db {

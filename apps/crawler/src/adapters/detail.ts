@@ -1,8 +1,8 @@
 import { Effect } from "effect";
 import { load, type CheerioAPI } from "cheerio";
-import { DetailError, errorCategory, errorMessage } from "../errors";
-import { htmlToText } from "../extract";
-import { fetchPageText } from "../fetch";
+import { DetailError, errorCategory, errorMessage } from "../core/errors";
+import { htmlToText } from "../content/text";
+import { fetchPageText } from "../net/fetch";
 import type { AdapterContext } from "./types";
 
 export const MIN_BODY_CHARS = 200;

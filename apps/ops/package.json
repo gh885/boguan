@@ -3,13 +3,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./check": "./src/check.ts",
-    "./curate": "./src/curate.ts",
-    "./curate-lib": "./src/curate-lib.ts",
-    "./fixture": "./src/fixture.ts",
-    "./init": "./src/init.ts",
-    "./metrics": "./src/metrics.ts",
-    "./seed": "./src/seed.ts"
+    "./check": "./src/commands/check.ts",
+    "./curate": "./src/commands/curate.ts",
+    "./curate-lib": "./src/lib/curate.ts",
+    "./fixture": "./src/commands/fixture.ts",
+    "./init": "./src/commands/init.ts",
+    "./metrics": "./src/commands/metrics.ts",
+    "./seed": "./src/commands/seed.ts"
   },
   "dependencies": {
     "@boguan/body-store": "workspace:*",

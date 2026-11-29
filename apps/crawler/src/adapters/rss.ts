@@ -1,10 +1,10 @@
 import { Effect } from "effect";
 import { hasCodeInHtml } from "@boguan/domain";
 import Parser from "rss-parser";
-import { DetailError, DiscoveryError, errorCategory, errorMessage } from "../errors";
-import { htmlToText } from "../extract";
-import { fetchPageText } from "../fetch";
-import type { ListItem, TagRef } from "../types";
+import { DetailError, DiscoveryError, errorCategory, errorMessage } from "../core/errors";
+import { htmlToText } from "../content/text";
+import { fetchPageText } from "../net/fetch";
+import type { ListItem, TagRef } from "../core/model";
 import type { SourceAdapter } from "./types";
 
 export interface RssAdapterOptions {

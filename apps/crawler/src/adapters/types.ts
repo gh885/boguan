@@ -1,8 +1,8 @@
 import type { Effect } from "effect";
-import type { LogFn } from "../context";
-import type { DetailError, DiscoveryError } from "../errors";
-import type { PoliteFetcher } from "../fetch";
-import type { Detail, ListItem, ListKind } from "../types";
+import type { LogFn } from "../core/context";
+import type { DetailError, DiscoveryError } from "../core/errors";
+import type { PoliteFetcher } from "../net/fetch";
+import type { Detail, ListItem, ListKind } from "../core/model";
 
 export interface AdapterContext {
   readonly fetcher: PoliteFetcher;
