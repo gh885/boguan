@@ -93,6 +93,29 @@ if (lastJob) {
   console.log(
     `最近批次 #${lastJob.id}：${lastJob.status}，新增 ${lastJob.inserted} / 更新 ${lastJob.updated} / 失败 ${lastJob.failed}（${lastJob.startedAt}）`,
   );
+  const runRows = db.$client
+    .prepare(
+      "select crawl_runs.dispositions as dispositions from crawl_runs where job_id = ? and dispositions is not null order by crawl_runs.id",
+    )
+    .all(lastJob.id) as { dispositions: string }[];
+  const totals = new Map<string, number>();
+  let skipped = 0;
+  let rejected = 0;
+  for (const row of runRows) {
+    const parsed = JSON.parse(row.dispositions) as Record<string, Record<string, number>>;
+    for (const [group, counts] of Object.entries(parsed)) {
+      for (const [key, count] of Object.entries(counts)) {
+        const composite = `${group}.${key}`;
+        totals.set(composite, (totals.get(composite) ?? 0) + count);
+        if (group === "skipped") skipped += count;
+        if (group === "rejected") rejected += count;
+      }
+    }
+  }
+  if (totals.size > 0) {
+    const detail = [...totals.entries()].map(([key, count]) => `${key}=${count}`).join("、");
+    console.log(`  跳过 ${skipped} / 拒绝 ${rejected} / 失败计数：${detail}`);
+  }
 }
 
 if (prune) {
