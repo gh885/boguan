@@ -13,7 +13,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const fixturePath = fileURLToPath(new URL("../../../data/fixture.db", import.meta.url));
+const fixturePath = fileURLToPath(new URL("../../../../data/fixture.db", import.meta.url));
 
 rmSync(fixturePath, { force: true });
 rmSync(`${fixturePath}-wal`, { force: true });
