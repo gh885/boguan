@@ -58,6 +58,13 @@ class DeployPolicyTests(unittest.TestCase):
         result = self.classify()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_lint_tooling_and_gitignore_are_automatic(self):
+        self.write("lint/no-comments.js", "export default {};\n")
+        self.write(".gitignore", "changed\n")
+        self.commit("lint tooling")
+        result = self.classify()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_additive_nullable_column_migration_is_automatic(self):
         self.add_migration("packages/database/drizzle/0001_add_note.sql", "ALTER TABLE posts ADD note text;\n")
         self.commit("add column")
