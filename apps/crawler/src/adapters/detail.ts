@@ -1,6 +1,8 @@
+import { Effect } from "effect";
 import { load, type CheerioAPI } from "cheerio";
+import { DetailError, errorMessage } from "../errors";
 import { htmlToText } from "../extract";
-import { requirePageText } from "../fetch";
+import { fetchPageText } from "../fetch";
 import type { AdapterContext } from "./types";
 
 export const MIN_BODY_CHARS = 200;
@@ -11,23 +13,32 @@ export interface DetailContent {
   body: string;
 }
 
-export async function fetchDetailContent(
+export const fetchDetailContent = Effect.fnUntraced(function* (
   ctx: AdapterContext,
   url: string,
   selector: string,
-): Promise<DetailContent> {
-  const response = await ctx.fetcher.page(url, { conditional: false });
-  const html = requirePageText(response, `详情页（${url}）`);
-  if (html === null) throw new Error(`详情页未变化但本地没有正文：${url}`);
+): Effect.fn.Return<DetailContent, DetailError> {
+  const html = yield* fetchPageText(ctx.fetcher, url, `详情页（${url}）`, {
+    conditional: false,
+  }).pipe(Effect.mapError((error) => new DetailError({ url, message: error.message })));
 
-  const $ = load(html);
-  const content = $(selector).first();
-  if (content.length === 0) throw new Error(`详情页缺少 ${selector}：${url}`);
-
-  const contentHtml = content.html() ?? "";
-  const body = htmlToText(contentHtml);
-  if (body.length < MIN_BODY_CHARS) {
-    throw new Error(`详情页正文只有 ${body.length} 字，选择器可能失效：${url}`);
+  if (html === null) {
+    return yield* new DetailError({ url, message: `详情页未变化但本地没有正文：${url}` });
   }
-  return { $, contentHtml, body };
-}
+
+  return yield* Effect.try({
+    try: () => {
+      const $ = load(html);
+      const content = $(selector).first();
+      if (content.length === 0) throw new Error(`详情页缺少 ${selector}：${url}`);
+
+      const contentHtml = content.html() ?? "";
+      const body = htmlToText(contentHtml);
+      if (body.length < MIN_BODY_CHARS) {
+        throw new Error(`详情页正文只有 ${body.length} 字，选择器可能失效：${url}`);
+      }
+      return { $, contentHtml, body };
+    },
+    catch: (cause) => new DetailError({ url, message: errorMessage(cause) }),
+  });
+});

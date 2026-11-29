@@ -39,6 +39,10 @@ export interface NormalizeInput {
   brands?: readonly string[];
 }
 
+export type NormalizeVerdict =
+  | { readonly _tag: "Accepted"; readonly post: NormalizedPost }
+  | { readonly _tag: "Rejected"; readonly reason: "missing-title" | "invalid-url" };
+
 function cleanText(value: string | null | undefined): string | null {
   if (!value) return null;
   const text = decodeEntities(value).replace(/\s+/g, " ").trim();
@@ -51,15 +55,15 @@ function buildSummary(item: ListItem, body: string): string {
   return truncateSummary(stripHtml(body));
 }
 
-export function normalizePost(input: NormalizeInput): NormalizedPost | null {
+export function normalizePost(input: NormalizeInput): NormalizeVerdict {
   const { item, detail, timezone, base, brands = [] } = input;
 
   const rawTitle = cleanText(detail?.title ?? item.title);
-  if (!rawTitle) return null;
+  if (!rawTitle) return { _tag: "Rejected", reason: "missing-title" };
   const title = stripSiteSuffix(rawTitle, brands);
 
   const canonicalUrl = canonicalizeUrl(item.url, base);
-  if (!canonicalUrl) return null;
+  if (!canonicalUrl) return { _tag: "Rejected", reason: "invalid-url" };
 
   const publishedAtRaw =
     cleanText(detail?.publishedAtRaw) ?? cleanText(item.publishedAtRaw) ?? null;
@@ -72,19 +76,22 @@ export function normalizePost(input: NormalizeInput): NormalizedPost | null {
   const tags = detail?.tags ?? item.tags ?? [];
 
   return {
-    canonicalUrl,
-    title,
-    titleNorm: titleNorm(title),
-    summary,
-    author: cleanText(detail?.author ?? item.author),
-    coverUrl: canonicalizeUrl(detail?.coverUrl ?? item.coverUrl ?? "", canonicalUrl),
-    publishedAt,
-    publishedAtRaw,
-    publishedYear,
-    readingMinutes: readingMinutes(body),
-    hasCode: detail?.hasCode ?? item.hasCode ?? null,
-    tags,
-    body,
-    contentHash: contentHash(title, summary, body),
+    _tag: "Accepted",
+    post: {
+      canonicalUrl,
+      title,
+      titleNorm: titleNorm(title),
+      summary,
+      author: cleanText(detail?.author ?? item.author),
+      coverUrl: canonicalizeUrl(detail?.coverUrl ?? item.coverUrl ?? "", canonicalUrl),
+      publishedAt,
+      publishedAtRaw,
+      publishedYear,
+      readingMinutes: readingMinutes(body),
+      hasCode: detail?.hasCode ?? item.hasCode ?? null,
+      tags,
+      body,
+      contentHash: contentHash(title, summary, body),
+    },
   };
 }

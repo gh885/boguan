@@ -1,5 +1,8 @@
 import { parseArgs } from "node:util";
-import { crawl, inspect, type CrawlMode } from "./pipeline";
+import { Effect } from "effect";
+import { inspect } from "./inspect";
+import { crawl } from "./pipeline";
+import type { CrawlMode } from "./types";
 
 const { values } = parseArgs({
   args: process.argv.slice(2),
@@ -33,13 +36,15 @@ if (!Number.isInteger(page) || page < 1) {
 }
 
 if (values["dry-run"]) {
-  await inspect({ only: values.source, page });
+  await Effect.runPromise(inspect({ only: values.source, page }));
 } else {
-  const report = await crawl({
-    mode: mode satisfies CrawlMode,
-    maxPages: maxPages === 0 ? Number.POSITIVE_INFINITY : maxPages,
-    only: values.source,
-    force: values.force,
-  });
+  const report = await Effect.runPromise(
+    crawl({
+      mode: mode satisfies CrawlMode,
+      maxPages: maxPages === 0 ? Number.POSITIVE_INFINITY : maxPages,
+      only: values.source,
+      force: values.force,
+    }),
+  );
   process.exitCode = report.inserted + report.updated === 0 && report.failed > 0 ? 1 : 0;
 }

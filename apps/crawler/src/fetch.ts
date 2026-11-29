@@ -1,6 +1,8 @@
+import { Effect } from "effect";
 import { type Db, httpCache } from "@boguan/database/crawler";
 import { originOf } from "@boguan/domain";
 import { eq } from "drizzle-orm";
+import { FetchError, errorMessage } from "./errors";
 import { RobotsCache } from "./robots";
 
 export const USER_AGENT = "boguan/0.1 (+https://boguan.org.cn; aggregator; honors robots.txt)";
@@ -37,6 +39,30 @@ export function requirePageText(response: FetchedPage, what: string): string | n
   if (!response.text) throw new Error(response.error ?? `${what}为空`);
   return response.text;
 }
+
+export const fetchPage = (
+  fetcher: PoliteFetcher,
+  url: string,
+  options: { conditional?: boolean } = {},
+): Effect.Effect<FetchedPage, FetchError> =>
+  Effect.tryPromise({
+    try: () => fetcher.page(url, options),
+    catch: (cause) => new FetchError({ url, message: errorMessage(cause) }),
+  });
+
+export const fetchPageText = Effect.fnUntraced(function* (
+  fetcher: PoliteFetcher,
+  url: string,
+  what: string,
+  options: { conditional?: boolean } = {},
+): Effect.fn.Return<string | null, FetchError> {
+  const response = yield* fetchPage(fetcher, url, options);
+  if (response.notModified) return null;
+  if (!response.text) {
+    return yield* new FetchError({ url, message: response.error ?? `${what}为空` });
+  }
+  return response.text;
+});
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
