@@ -3,12 +3,25 @@ import { companyCards, countPosts, latestPosts, openWebDatabase, postYears, site
 import type { GetStaticPaths } from "astro";
 import IndexSheet from "../../../components/sheets/IndexSheet.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
-import { companyDisplayName } from "../../../lib/i18n/company";
-import { formatCount, localizePath, localeRoutes, useTranslations } from "../../../lib/i18n";
+import { formatCount, localizePath, useTranslations, withPageSuffix } from "../../../lib/i18n";
 import type { Locale } from "../../../lib/i18n/config";
-import { PAGE_SIZE, pageCount, pageOffset, pagePath, searchHref, type IndexFacetGroup, type IndexRailModule } from "../../../lib/sheet";
+import {
+	PAGE_SIZE,
+	companiesRail,
+	hasCodeFacetGroup,
+	pageCount,
+	pageOffset,
+	pagePath,
+	pagedRoutes,
+	searchHref,
+	tagsRail,
+	yearsFacetGroup,
+	yearsNavHref,
+	type IndexFacetGroup,
+	type IndexRailModule,
+} from "../../../lib/sheet";
+import { localizedAbsoluteUrl } from "../../../lib/site";
 import { collectionJsonLd } from "../../../lib/structured-data";
-import { site } from "../../../lib/site";
 
 interface Props {
 	locale: Locale;
@@ -16,10 +29,7 @@ interface Props {
 
 export const getStaticPaths = (() => {
 	const total = countPosts(openWebDatabase());
-	const pages = pageCount(total);
-	return Array.from({ length: Math.max(0, pages - 1) }, (_, index) => index + 2).flatMap(
-		(page) => localeRoutes({ page: String(page) }),
-	);
+	return pagedRoutes({}, pageCount(total));
 }) satisfies GetStaticPaths;
 
 const { locale } = Astro.props;
@@ -33,60 +43,25 @@ const totalPages = pageCount(total);
 const years = postYears(db);
 const hotTags = topTags(db, 8);
 const companies = companyCards(db).slice(0, 6);
-const navYearsHref = years[0]
-	? localizePath(`/year/${years[0].year}`, locale)
-	: localizePath("/tags", locale);
+const navYearsHref = yearsNavHref(years, locale);
 
-const facets: IndexFacetGroup[] = [
-	{
-		label: t("filter.label"),
-		items: [
-			{
-				label: t("filter.hasCode"),
-				href: searchHref(locale, { has_code: true }),
-			},
-		],
-	},
-];
+const facets: IndexFacetGroup[] = [hasCodeFacetGroup(t, locale)];
 
-if (years.length > 1) {
-	facets.push({
-		label: t("nav.years"),
-		items: years.map((entry) => ({
-			label: String(entry.year),
-			count: entry.count,
-			href: localizePath(`/year/${entry.year}`, locale),
-		})),
-	});
-}
+const yearsGroup = yearsFacetGroup(t, locale, years, (year) =>
+	localizePath(`/year/${year}`, locale),
+);
+if (yearsGroup) facets.push(yearsGroup);
 
 const rail: IndexRailModule[] = [
-	{
-		title: t("search.hotTags"),
-		links: hotTags.map((tag) => ({
-			label: tag.name,
-			href: localizePath(`/tag/${tag.slug}`, locale),
-			count: tag.count,
-			lang: locale === "en" ? "zh-CN" : undefined,
-		})),
-		allHref: localizePath("/tags", locale),
-		allLabel: t("nav.viewAllTags"),
-	},
-	{
+	tagsRail(t, locale, hotTags, { title: t("search.hotTags"), allLabel: t("nav.viewAllTags") }),
+	companiesRail(t, locale, companies, {
 		title: t("nav.companies"),
-		links: companies.map((company) => ({
-			label: companyDisplayName(company, locale),
-			href: localizePath(`/company/${company.slug}`, locale),
-			count: company.count,
-			lang: locale === "en" && !company.nameEn ? "zh-CN" : undefined,
-		})),
-		allHref: localizePath("/companies", locale),
 		allLabel: t("nav.viewAllCompanies"),
-	},
+	}),
 ];
 
-const description = `${t("meta.home.description")}${t("meta.page.suffix", { page })}`;
-const title = `${t("meta.home.title")}${t("meta.page.suffix", { page })}`;
+const description = withPageSuffix(t, t("meta.home.description"), page);
+const title = withPageSuffix(t, t("meta.home.title"), page);
 
 const prevHref = localizePath(pagePath("/", page - 1), locale);
 const nextHref = page < totalPages ? localizePath(pagePath("/", page + 1), locale) : undefined;
@@ -101,7 +76,7 @@ const nextHref = page < totalPages ? localizePath(pagePath("/", page + 1), local
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: new URL(localizePath(pagePath("/", page), locale), site.url).href,
+		url: localizedAbsoluteUrl(pagePath("/", page), locale),
 		items,
 	})}
 >

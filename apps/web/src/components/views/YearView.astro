@@ -1,8 +1,17 @@
 ---
 import { CompanyCard, PostCard as PostCardData, TagCard } from "@boguan/database/web-read";
 import { formatCount, localizePath, useTranslations } from "../../lib/i18n";
+import { companyDisplayName, companyZhLang, contentZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
-import { INDEX_PAGE_SIZE, searchHref, type IndexFacetGroup, type IndexRailModule } from "../../lib/sheet";
+import {
+  INDEX_PAGE_SIZE,
+  companiesRail,
+  hasCodeFacetGroup,
+  searchHref,
+  tagsRail,
+  type IndexFacetGroup,
+  type IndexRailModule,
+} from "../../lib/sheet";
 import IndexSheet from "../sheets/IndexSheet.astro";
 
 interface Props {
@@ -36,17 +45,7 @@ const {
 } = Astro.props;
 const t = useTranslations(locale);
 
-const facets: IndexFacetGroup[] = [
-  {
-    label: t("filter.label"),
-    items: [
-      {
-        label: t("filter.hasCode"),
-        href: searchHref(locale, { year, has_code: true }),
-      },
-    ],
-  },
-];
+const facets: IndexFacetGroup[] = [hasCodeFacetGroup(t, locale, { year })];
 
 const rail: IndexRailModule[] = [
   {
@@ -61,31 +60,16 @@ const rail: IndexRailModule[] = [
 ];
 
 if (topTags.length > 0) {
-  rail.push({
-    title: t("search.hotTags"),
-    links: topTags.map((tag) => ({
-      label: tag.name,
-      href: localizePath(`/tag/${tag.slug}`, locale),
-      count: tag.count,
-      lang: locale === "en" ? "zh-CN" : undefined,
-    })),
-    allHref: localizePath("/tags", locale),
-    allLabel: t("nav.viewAllTags"),
-  });
+  rail.push(tagsRail(t, locale, topTags, { title: t("search.hotTags"), allLabel: t("nav.viewAllTags") }));
 }
 
 if (topCompanies.length > 0) {
-  rail.push({
-    title: t("index.activeCompanies"),
-    links: topCompanies.map((company) => ({
-      label: locale === "en" && company.nameEn ? company.nameEn : company.name,
-      href: localizePath(`/company/${company.slug}`, locale),
-      count: company.count,
-      lang: locale === "en" && !company.nameEn ? "zh-CN" : undefined,
-    })),
-    allHref: localizePath("/companies", locale),
-    allLabel: t("nav.viewAllCompanies"),
-  });
+  rail.push(
+    companiesRail(t, locale, topCompanies, {
+      title: t("index.activeCompanies"),
+      allLabel: t("nav.viewAllCompanies"),
+    }),
+  );
 }
 ---
 
@@ -105,6 +89,5 @@ if (topCompanies.length > 0) {
 	facets={facets}
 	rail={rail}
 	emptyTitle={t("list.empty")}
-	emptyBody={t("search.noQuery.body")}
 	navYearsHref={navYearsHref}
 />

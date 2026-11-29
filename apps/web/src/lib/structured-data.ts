@@ -44,7 +44,9 @@ interface CollectionInput {
   name: string;
   description: string;
   url: string;
-  items: readonly Item[];
+  items?: readonly Item[];
+  numberOfItems?: number;
+  materialType?: string;
 }
 
 export function collectionJsonLd(input: CollectionInput): Record<string, unknown> {
@@ -55,15 +57,22 @@ export function collectionJsonLd(input: CollectionInput): Record<string, unknown
     description: input.description,
     url: input.url,
     isPartOf: { "@type": "WebSite", name: site.name, url: site.url },
-    mainEntity: {
-      "@type": "ItemList",
-      numberOfItems: input.items.length,
-      itemListElement: input.items.map((item, index) => ({
-        "@type": "ListItem",
-        position: index + 1,
-        name: item.title,
-        url: item.url,
-      })),
-    },
+    ...(input.materialType ? { materialType: input.materialType } : {}),
+    ...(input.items
+      ? {
+          mainEntity: {
+            "@type": "ItemList",
+            numberOfItems: input.items.length,
+            itemListElement: input.items.map((item, index) => ({
+              "@type": "ListItem",
+              position: index + 1,
+              name: item.title,
+              url: item.url,
+            })),
+          },
+        }
+      : input.numberOfItems !== undefined
+        ? { numberOfItems: input.numberOfItems }
+        : {}),
   };
 }

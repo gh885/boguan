@@ -3,16 +3,17 @@ import { openWebDatabase, postYears, postsByYear, topCompaniesByYear, topTagsByY
 import type { GetStaticPaths } from "astro";
 import BaseLayout from "../../../../../layouts/BaseLayout.astro";
 import YearView from "../../../../../components/views/YearView.astro";
-import { localizePath, localeRoutes, useTranslations } from "../../../../../lib/i18n";
+import { localizePath, useTranslations, withPageSuffix } from "../../../../../lib/i18n";
 import type { Locale } from "../../../../../lib/i18n/config";
 import {
 	INDEX_PAGE_SIZE,
 	pageCount,
 	pageOffset,
 	pagePath,
+	pagedRoutes,
 } from "../../../../../lib/sheet";
+import { localizedAbsoluteUrl } from "../../../../../lib/site";
 import { collectionJsonLd } from "../../../../../lib/structured-data";
-import { site } from "../../../../../lib/site";
 
 interface Props {
 	locale: Locale;
@@ -20,12 +21,9 @@ interface Props {
 
 export const getStaticPaths = (() => {
 	const years = postYears(openWebDatabase());
-	return years.flatMap((entry) => {
-		const pages = pageCount(entry.count, INDEX_PAGE_SIZE);
-		return Array.from({ length: Math.max(0, pages - 1) }, (_, index) => index + 2).flatMap((page) =>
-			localeRoutes({ year: String(entry.year), page: String(page) }),
-		);
-	});
+	return years.flatMap((entry) =>
+		pagedRoutes({ year: String(entry.year) }, pageCount(entry.count, INDEX_PAGE_SIZE)),
+	);
 }) satisfies GetStaticPaths;
 
 const { locale } = Astro.props;
@@ -46,8 +44,8 @@ const { items, total } = postsByYear(db, year, {
 });
 const totalPages = pageCount(total, INDEX_PAGE_SIZE);
 const navYearsHref = localizePath(`/year/${year}`, locale);
-const title = `${t("meta.year.title", { year })}${t("meta.page.suffix", { page })}`;
-const description = `${t("meta.year.description", { year })}${t("meta.page.suffix", { page })}`;
+const title = withPageSuffix(t, t("meta.year.title", { year }), page);
+const description = withPageSuffix(t, t("meta.year.description", { year }), page);
 
 const prevHref = localizePath(pagePath(`/year/${year}`, page - 1), locale);
 const nextHref =
@@ -63,7 +61,7 @@ const nextHref =
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: new URL(localizePath(pagePath(`/year/${year}`, page), locale), site.url).href,
+		url: localizedAbsoluteUrl(pagePath(`/year/${year}`, page), locale),
 		items,
 	})}
 >

@@ -1,0 +1,38 @@
+---
+import { localizePath, useTranslations } from "../../lib/i18n";
+import type { Locale } from "../../lib/i18n/config";
+import type { PaperSection } from "../../lib/sheet";
+
+interface Props {
+  locale: Locale;
+  class?: string;
+  current?: PaperSection;
+  navYearsHref?: string;
+}
+
+const { locale, class: className = "paper-nav", current, navYearsHref } = Astro.props;
+const t = useTranslations(locale);
+const homeHref = localizePath("/", locale);
+const companiesHref = localizePath("/companies", locale);
+const tagsHref = localizePath("/tags", locale);
+const yearsHref = navYearsHref ?? tagsHref;
+const editionsHref = localizePath("/editions", locale);
+---
+
+<nav class={className} aria-label={t("nav.primary")}>
+  <a href={homeHref} aria-current={current === "home" ? "page" : undefined}>
+    {t("breadcrumb.home")}
+  </a>
+  <a href={companiesHref} aria-current={current === "companies" ? "page" : undefined}>
+    {t("nav.companies")}
+  </a>
+  <a href={tagsHref} aria-current={current === "tags" ? "page" : undefined}>
+    {t("nav.tags")}
+  </a>
+  <a href={yearsHref} aria-current={current === "years" ? "page" : undefined}>
+    {t("nav.years")}
+  </a>
+  <a href={editionsHref} aria-current={current === "editions" ? "page" : undefined}>
+    {t("nav.editions")}
+  </a>
+</nav>

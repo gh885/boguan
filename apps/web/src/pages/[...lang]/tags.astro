@@ -1,13 +1,15 @@
 ---
 import { openWebDatabase, postYears, tagIndex } from "@boguan/database/web-read";
-import { groupTags, type TagGroupId, isIndexableCollection } from "@boguan/domain";
+import { groupTags, isIndexableCollection } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import DirectorySheet from "../../components/sheets/DirectorySheet.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { formatCount, localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
+import { contentZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
+import { localizedAbsoluteUrl } from "../../lib/site";
 import { collectionJsonLd } from "../../lib/structured-data";
-import { site } from "../../lib/site";
+import { tagGroupLabels, yearsNavHref } from "../../lib/sheet";
 
 export const getStaticPaths = (() => localeRoutes()) satisfies GetStaticPaths;
 
@@ -21,21 +23,11 @@ const db = openWebDatabase();
 const tags = tagIndex(db).filter((tag) => isIndexableCollection(tag.count));
 const groups = groupTags(tags);
 const years = postYears(db);
-const navYearsHref = years[0]
-	? localizePath(`/year/${years[0].year}`, locale)
-	: localizePath("/tags", locale);
-const url = new URL(localizePath("/tags", locale), site.url).href;
+const navYearsHref = yearsNavHref(years, locale);
+const url = localizedAbsoluteUrl("/tags", locale);
 const description = t("meta.tags.description");
 
-const groupLabels: Record<TagGroupId, string> = {
-	ai: t("tags.group.ai"),
-	data: t("tags.group.data"),
-	architecture: t("tags.group.architecture"),
-	engineering: t("tags.group.engineering"),
-	frontend: t("tags.group.frontend"),
-	security: t("tags.group.security"),
-	other: t("tags.group.other"),
-};
+const groupLabels = tagGroupLabels(t);
 ---
 
 <BaseLayout
@@ -48,7 +40,7 @@ const groupLabels: Record<TagGroupId, string> = {
 		url,
 		items: tags.map((tag) => ({
 			title: tag.name,
-			url: new URL(localizePath(`/tag/${tag.slug}`, locale), site.url).href,
+			url: localizedAbsoluteUrl(`/tag/${tag.slug}`, locale),
 		})),
 	})}
 >
@@ -92,10 +84,7 @@ const groupLabels: Record<TagGroupId, string> = {
 									{group.tags.map((tag) => (
 										<li>
 											<a href={localizePath(`/tag/${tag.slug}`, locale)}>
-												<span
-													class="directory-tag-name"
-													lang={locale === "en" ? "zh-CN" : undefined}
-												>
+												<span class="directory-tag-name" lang={contentZhLang(locale)}>
 													{tag.name}
 												</span>
 												<span class="directory-count" aria-hidden="true">

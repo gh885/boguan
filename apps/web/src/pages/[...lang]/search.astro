@@ -4,8 +4,8 @@ export const prerender = false;
 
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import IndexSheet from "../../components/sheets/IndexSheet.astro";
-import { INDEX_PAGE_SIZE, pageCount, pageOffset, searchHref, type IndexEmptyAction, type IndexFacetGroup, type IndexFacetItem, type IndexRailModule } from "../../lib/sheet";
-import { companyDisplayName } from "../../lib/i18n/company";
+import { INDEX_PAGE_SIZE, pageCount, pageOffset, searchHref, tagsRail, yearsNavHref, type IndexEmptyAction, type IndexFacetGroup, type IndexFacetItem, type IndexRailModule } from "../../lib/sheet";
+import { companyDisplayName, companyZhLang, contentZhLang } from "../../lib/i18n/company";
 import { formatCount, localizePath, resolveLocale, useTranslations } from "../../lib/i18n";
 
 const locale = resolveLocale(Astro.currentLocale);
@@ -92,7 +92,7 @@ if (!isLanding) {
 	if (companySlug) {
 		conditionItems.push({
 			label: companyName,
-			lang: locale === "en" && !company?.nameEn ? "zh-CN" : undefined,
+			lang: companyZhLang(locale, company?.nameEn),
 			active: true,
 			removeHref: searchHref(locale, withoutCompany),
 		});
@@ -101,7 +101,7 @@ if (!isLanding) {
 	if (tagSlug) {
 		conditionItems.push({
 			label: tagName,
-			lang: locale === "en" ? "zh-CN" : undefined,
+			lang: contentZhLang(locale),
 			active: true,
 			removeHref: searchHref(locale, withoutTag),
 		});
@@ -134,20 +134,10 @@ const clearHref = q
 	? searchHref(locale, { company: companySlug, tag: tagSlug, year, has_code: hasCode })
 	: undefined;
 
-const hotTags = topTags(db, 12);
+const hotTags = topTags(db, 8);
 
 const rail: IndexRailModule[] = [
-	{
-		title: t("search.hotTags"),
-		links: hotTags.slice(0, 8).map((entry) => ({
-			label: entry.name,
-			href: localizePath(`/tag/${entry.slug}`, locale),
-			count: entry.count,
-			lang: locale === "en" ? "zh-CN" : undefined,
-		})),
-		allHref: localizePath("/tags", locale),
-		allLabel: t("nav.viewAllTags"),
-	},
+	tagsRail(t, locale, hotTags, { title: t("search.hotTags"), allLabel: t("nav.viewAllTags") }),
 	{
 		title: t("search.railTitle"),
 		body: t("search.railNote"),
@@ -176,9 +166,7 @@ if (year !== undefined) {
 	emptyAction = { label: t("search.clear"), href: searchHref(locale) };
 }
 
-const navYearsHref = years[0]
-	? localizePath(`/year/${years[0].year}`, locale)
-	: localizePath("/tags", locale);
+const navYearsHref = yearsNavHref(years, locale);
 
 const searchHidden: Record<string, string> = {};
 if (companySlug) searchHidden.company = companySlug;
