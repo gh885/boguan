@@ -42,6 +42,7 @@ Bun、Effect（v4）、`fetch`、Cheerio、`rss-parser`、`robots-parser`、Driz
 ## 约束
 
 - 发请求只能经 `fetch.ts` 的 `PoliteFetcher`；适配器不得直接 `fetch`。
+- 候选 URL 与重定向终点都必须与来源同站（注册域名级，`@boguan/domain` 的 `sameSite`）；跨站重定向不读正文、按失败处理，站外候选跳过并在源日志汇总。
 - 同一 origin 并发 ≤ 1、间隔 ≥ 1s；遵守 robots 与 `Crawl-delay`；不携带登录态。
 - 新增源 = 一个适配器文件 + `@boguan/catalog` 的一条 `SOURCES` 记录，管道代码不动。
 - 解析失败必须抛错并进 `crawl_failures`，不静默写入空数据；拒绝入库要有原因（verdict / tagged error）。

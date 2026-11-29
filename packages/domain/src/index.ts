@@ -4,6 +4,8 @@ export {
   normalizeRawTag,
   normalizeRawTags,
   originOf,
+  sameSite,
+  siteOf,
   slugify,
   titleNorm,
 } from "./identity";
