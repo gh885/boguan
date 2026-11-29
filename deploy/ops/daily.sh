@@ -18,7 +18,7 @@ fi
 log 'db check --fix --prune --strict'
 # --strict 要求最近抓取批次为 ok；失败仍继续发布已有数据，由 publish.sh 的
 # verify_database 拦截数据库异常，本任务最终以失败退出供 OnFailure 告警。
-if ! bun apps/ops/src/check.ts --fix --prune --strict; then
+if ! bun apps/ops/src/commands/check.ts --fix --prune --strict; then
   CRAWL_FAILED=1
   log '抓取批次未通过或数据校验失败：继续发布已有数据，任务最终返回失败'
 fi

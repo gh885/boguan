@@ -10,9 +10,14 @@ export {
   titleNorm,
 } from "./identity";
 
-export { HIDDEN_NON_ARTICLE, isNonArticle, NON_ARTICLE_TAG, stripSiteSuffix } from "./curate";
+export { HIDDEN_NON_ARTICLE, isNonArticle, NON_ARTICLE_TAG, stripSiteSuffix } from "./text/curate";
 
-export { dayInTimeZone, parsePublishedAt, startOfDayInTimeZone, yearInTimeZone } from "./time";
+export {
+  dayInTimeZone,
+  parsePublishedAt,
+  startOfDayInTimeZone,
+  yearInTimeZone,
+} from "./time/parse";
 
 export {
   EDITION_EPOCH,
@@ -22,7 +27,7 @@ export {
   editionNumberAt,
   editionRange,
   type EditionRange,
-} from "./edition";
+} from "./time/edition";
 
 export {
   SUMMARY_MAX,
@@ -30,7 +35,7 @@ export {
   decodeEntities,
   stripHtml,
   truncateSummary,
-} from "./text";
+} from "./text/clean";
 
 export { hasCodeInHtml, looksLikeCode, readingMinutes } from "./metrics";
 

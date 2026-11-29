@@ -2,11 +2,11 @@ import { Effect } from "effect";
 import { hasCodeInHtml } from "@boguan/domain";
 import type { CheerioAPI } from "cheerio";
 import { fetchDetailContent } from "./detail";
-import { DiscoveryError } from "../errors";
-import { firstTextNode } from "../extract";
-import { fetchPageText } from "../fetch";
-import { parseSitemapUrls } from "../sitemap";
-import type { ListItem, TagRef } from "../types";
+import { DiscoveryError } from "../core/errors";
+import { firstTextNode } from "../content/text";
+import { fetchPageText } from "../net/fetch";
+import { parseSitemapUrls } from "../net/sitemap";
+import type { ListItem, TagRef } from "../core/model";
 import type { AdapterContext, SourceAdapter } from "./types";
 
 const TAG_PREFIX = "tag-";

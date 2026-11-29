@@ -6,7 +6,7 @@ import { describe, expect, it } from "bun:test";
 const stylesDir = fileURLToPath(new URL(".", import.meta.url));
 const srcDir = fileURLToPath(new URL("..", import.meta.url));
 
-const tokenCss = readFileSync(join(stylesDir, "tokens.css"), "utf8");
+const tokenCss = readFileSync(join(stylesDir, "theme", "tokens.css"), "utf8");
 
 const allCss: Record<string, string> = {};
 for (const file of readdirSync(srcDir, { recursive: true })) {

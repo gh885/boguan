@@ -1,8 +1,8 @@
 import { parseArgs } from "node:util";
 import { Effect } from "effect";
-import { inspect } from "./inspect";
-import { crawl } from "./pipeline";
-import type { CrawlMode } from "./types";
+import { inspect } from "./pipeline/inspect";
+import { crawl } from "./pipeline/crawl";
+import type { CrawlMode } from "./core/model";
 
 const { values } = parseArgs({
   args: process.argv.slice(2),

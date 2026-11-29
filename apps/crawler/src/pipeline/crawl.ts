@@ -1,0 +1,146 @@
+import { Effect, Layer } from "effect";
+import { eq } from "drizzle-orm";
+import { crawlJobs, dedupe, openDatabase, sources } from "@boguan/database/crawler";
+import { openBodyStore } from "@boguan/body-store";
+import { Bodies, CrawlDb, CrawlLog, HttpFetcher, type Deps, type LogFn } from "../core/context";
+import { DatabaseError, NoSourcesError, errorMessage } from "../core/errors";
+import { PoliteFetcher } from "../net/fetch";
+import { crawlSource } from "./source-run";
+import type { CrawlOptions, CrawlReport, SourceReport, SourceRow } from "../core/model";
+
+const dbFail = (cause: unknown) => new DatabaseError({ message: errorMessage(cause) });
+
+const failedReport = (source: SourceRow, note: string): SourceReport => ({
+  slug: source.slug,
+  name: source.name,
+  status: "failed",
+  inserted: 0,
+  updated: 0,
+  unchanged: 0,
+  failed: 0,
+  skipped: 0,
+  rejected: 0,
+  requests: 0,
+  notModified: 0,
+  pages: 0,
+  note,
+});
+
+const crawlPlan = Effect.fnUntraced(function* (
+  options: CrawlOptions,
+): Effect.fn.Return<CrawlReport, NoSourcesError | DatabaseError, Deps> {
+  const db = yield* CrawlDb;
+  const log = yield* CrawlLog;
+
+  const selected = yield* Effect.try({
+    try: () =>
+      db
+        .select()
+        .from(sources)
+        .where(eq(sources.enabled, true))
+        .all()
+        .filter((source) => !options.only || source.slug === options.only),
+    catch: dbFail,
+  });
+
+  if (selected.length === 0) {
+    return yield* new NoSourcesError({
+      message: options.only ? `没有这个源：${options.only}` : "没有启用的源，先跑 vpr db:seed",
+    });
+  }
+
+  const job = yield* Effect.try({
+    try: () => db.insert(crawlJobs).values({ mode: options.mode }).returning().get(),
+    catch: dbFail,
+  });
+  yield* log(`抓取批次 #${job.id}（${options.mode}，${selected.length} 个源）`);
+
+  const reports: SourceReport[] = [];
+  for (const source of selected) {
+    const report = yield* crawlSource(source, options, job.id).pipe(
+      Effect.catch((error) =>
+        Effect.gen(function* () {
+          yield* log(`[${source.slug}] 单源处理崩溃，跳过：${error.message}`);
+          return failedReport(source, error.message);
+        }),
+      ),
+    );
+    reports.push(report);
+  }
+
+  const totals = reports.reduce(
+    (sum, report) => ({
+      inserted: sum.inserted + report.inserted,
+      updated: sum.updated + report.updated,
+      failed: sum.failed + report.failed,
+      skipped: sum.skipped + report.skipped,
+      rejected: sum.rejected + report.rejected,
+      requests: sum.requests + report.requests,
+    }),
+    { inserted: 0, updated: 0, failed: 0, skipped: 0, rejected: 0, requests: 0 },
+  );
+
+  const duplicates =
+    totals.inserted + totals.updated > 0
+      ? yield* Effect.try({
+          try: () => dedupe(db, (message) => Effect.runSync(log(message))),
+          catch: dbFail,
+        })
+      : 0;
+
+  const status = reports.every((report) => report.status === "failed")
+    ? "failed"
+    : reports.some((report) => report.status !== "ok")
+      ? "partial"
+      : "ok";
+
+  yield* Effect.try({
+    try: () =>
+      db
+        .update(crawlJobs)
+        .set({
+          finishedAt: new Date().toISOString(),
+          status,
+          sources: reports.length,
+          requests: totals.requests,
+          inserted: totals.inserted,
+          updated: totals.updated,
+          duplicates,
+          failed: totals.failed,
+        })
+        .where(eq(crawlJobs.id, job.id))
+        .run(),
+    catch: dbFail,
+  });
+
+  yield* log(
+    `批次 #${job.id} 完成：新增 ${totals.inserted} / 更新 ${totals.updated} / 跳过 ${totals.skipped} / 拒绝 ${totals.rejected} / 重复 ${duplicates} / 失败 ${totals.failed}`,
+  );
+  if (totals.inserted + totals.updated > 0) {
+    yield* log("数据有变化，重新构建站点即可发布：vpr build");
+  }
+
+  return { jobId: job.id, mode: options.mode, sources: reports, duplicates, ...totals };
+});
+
+export const crawl = (
+  options: CrawlOptions,
+): Effect.Effect<CrawlReport, NoSourcesError | DatabaseError> =>
+  Effect.gen(function* () {
+    const log = options.log ?? ((message: string) => console.log(message));
+    const logFn: LogFn = (message) => Effect.sync(() => log(message));
+    const db = yield* Effect.try({ try: () => openDatabase(), catch: dbFail });
+    const bodies = yield* Effect.sync(() => openBodyStore());
+    const fetcher = new PoliteFetcher(db);
+
+    return yield* crawlPlan(options).pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          Layer.succeed(CrawlDb, db),
+          Layer.succeed(HttpFetcher, fetcher),
+          Layer.succeed(Bodies, bodies),
+          Layer.succeed(CrawlLog, logFn),
+        ),
+      ),
+    );
+  });

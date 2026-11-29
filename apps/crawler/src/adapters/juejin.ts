@@ -1,7 +1,7 @@
 import { Effect } from "effect";
-import { DiscoveryError, errorCategory, errorMessage, type FailureCategory } from "../errors";
-import { failureCategory, fetchPage } from "../fetch";
-import type { ListItem, TagRef } from "../types";
+import { DiscoveryError, errorCategory, errorMessage, type FailureCategory } from "../core/errors";
+import { failureCategory, fetchPage } from "../net/fetch";
+import type { ListItem, TagRef } from "../core/model";
 import type { SourceAdapter } from "./types";
 
 export const JUEJIN_PAGE_SIZE = 10;

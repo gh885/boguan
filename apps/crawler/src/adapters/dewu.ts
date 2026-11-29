@@ -3,9 +3,9 @@ import { hasCodeInHtml } from "@boguan/domain";
 import { load, type Cheerio } from "cheerio";
 import type { Element } from "domhandler";
 import { fetchDetailContent } from "./detail";
-import { DiscoveryError, errorCategory, errorMessage, type FailureCategory } from "../errors";
-import { failureCategory, fetchPage } from "../fetch";
-import type { ListItem, TagRef } from "../types";
+import { DiscoveryError, errorCategory, errorMessage, type FailureCategory } from "../core/errors";
+import { failureCategory, fetchPage } from "../net/fetch";
+import type { ListItem, TagRef } from "../core/model";
 import type { SourceAdapter } from "./types";
 
 function stripLabel(text: string, label: string): string {

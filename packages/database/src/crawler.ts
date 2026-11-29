@@ -1,4 +1,4 @@
 export { defaultDatabasePath, openDatabase, type Db } from "./connection";
-export { dedupe } from "./dedupe";
-export { deletePostFts, upsertPostFts } from "./fts";
+export { dedupe } from "./maintenance/dedupe";
+export { deletePostFts, upsertPostFts } from "./maintenance/fts";
 export * from "./schema";

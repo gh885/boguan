@@ -4,21 +4,21 @@
 
 抓取进程：传输（限速、robots、条件请求、重试、编码）、源适配器、归一、入库编排与收尾去重。入口是 `src/cli.ts`，由仓库根的 `crawl` 脚本触发。
 
-编排基于 Effect：数据库、抓取器、正文存储与日志是四个 `Context.Service`（`src/context.ts`），由 `pipeline.ts` 组装 Layer 注入；错误走类型化通道（`src/errors.ts`：DiscoveryError / DetailError / FetchError / DatabaseError / NoSourcesError）。
+编排基于 Effect：数据库、抓取器、正文存储与日志是四个 `Context.Service`（`src/core/context.ts`），由 `src/pipeline/crawl.ts` 组装 Layer 注入；错误走类型化通道（`src/core/errors.ts`：DiscoveryError / DetailError / FetchError / DatabaseError / NoSourcesError）。
 
-| 文件                | 职责                                                                                 |
-| :------------------ | :----------------------------------------------------------------------------------- |
-| `src/cli.ts`        | 参数解析与模式分派                                                                   |
-| `src/pipeline.ts`   | 批次编排：运行计划、`crawl_jobs` 记录、逐源分派、汇总与收尾去重                      |
-| `src/source-run.ts` | 单源运行：翻页发现（水位早停）、逐条计划与执行、`crawl_runs` / 来源状态落库          |
-| `src/plan.ts`       | 纯函数决策：canonical URL、运行内去重、列表级归一、是否进详情页、是否只动元数据      |
-| `src/normalize.ts`  | 归一与判定：返回 Accepted / Rejected(原因)，不再返回裸 null                          |
-| `src/commit.ts`     | 提交用例：幂等写入（posts + 正文文件 + FTS + 标签），唯一允许写库的阶段              |
-| `src/tags.ts`       | 标签解析（alias / 自动落库 / 未映射收集）与回写                                      |
-| `src/fetch.ts`      | 唯一的发请求入口：按 origin 排队、robots、重试、编码；`fetchPageText` 为 Effect 封装 |
-| `src/robots.ts`     | robots.txt 抓取与缓存                                                                |
-| `src/adapters/`     | 每个源一个文件，声明 `capabilities`，`fetchList` / `fetchDetail` 返回 Effect         |
-| `src/sitemap.ts`    | sitemap 作为列表入口时的解析                                                         |
+| 文件                         | 职责                                                                                 |
+| :--------------------------- | :----------------------------------------------------------------------------------- |
+| `src/cli.ts`                 | 参数解析与模式分派                                                                   |
+| `src/pipeline/crawl.ts`      | 批次编排：运行计划、`crawl_jobs` 记录、逐源分派、汇总与收尾去重                      |
+| `src/pipeline/source-run.ts` | 单源运行：翻页发现（水位早停）、逐条计划与执行、`crawl_runs` / 来源状态落库          |
+| `src/pipeline/plan.ts`       | 纯函数决策：canonical URL、运行内去重、列表级归一、是否进详情页、是否只动元数据      |
+| `src/content/normalize.ts`   | 归一与判定：返回 Accepted / Rejected(原因)，不再返回裸 null                          |
+| `src/persist/commit.ts`      | 提交用例：幂等写入（posts + 正文文件 + FTS + 标签），唯一允许写库的阶段              |
+| `src/persist/tags.ts`        | 标签解析（alias / 自动落库 / 未映射收集）与回写                                      |
+| `src/net/fetch.ts`           | 唯一的发请求入口：按 origin 排队、robots、重试、编码；`fetchPageText` 为 Effect 封装 |
+| `src/net/robots.ts`          | robots.txt 抓取与缓存                                                                |
+| `src/adapters/`              | 每个源一个文件，声明 `capabilities`，`fetchList` / `fetchDetail` 返回 Effect         |
+| `src/net/sitemap.ts`         | sitemap 作为列表入口时的解析                                                         |
 
 ## 命令
 
@@ -41,7 +41,7 @@ Bun、Effect（v4）、`fetch`、Cheerio、`rss-parser`、`robots-parser`、Driz
 
 ## 约束
 
-- 发请求只能经 `fetch.ts` 的 `PoliteFetcher`；适配器不得直接 `fetch`。
+- 发请求只能经 `src/net/fetch.ts` 的 `PoliteFetcher`；适配器不得直接 `fetch`。
 - 候选 URL 与重定向终点都必须与来源同站（注册域名级，`@boguan/domain` 的 `sameSite`）；跨站重定向不读正文、按失败处理，站外候选跳过并在源日志汇总。
 - 同一 origin 并发 ≤ 1、间隔 ≥ 1s；遵守 robots 与 `Crawl-delay`；不携带登录态。
 - 新增源 = 一个适配器文件 + `@boguan/catalog` 的一条 `SOURCES` 记录，管道代码不动。
@@ -49,4 +49,4 @@ Bun、Effect（v4）、`fetch`、Cheerio、`rss-parser`、`robots-parser`、Driz
 - 失败分类随行落库：`crawl_failures.category` ∈ robots / scope / http / network / parse / title / config。
 - 每源一行的 `crawl_runs.dispositions` 汇总非零计数：`{"skipped":{"off-site":n,"duplicate-in-run":n,"invalid-url":n},"rejected":{"no-title":n},"failures":{"detail.network":n}}`；批次日志与 `SourceReport` 带跳过 / 拒绝总数。
 - 正文只交给 `@boguan/body-store`，不写进数据库，也不进日志。
-- 写库只发生在 `commit.ts` 与运行记录落库；适配器、传输层与归一不接触数据库。
+- 写库只发生在 `persist/commit.ts` 与运行记录落库；适配器、传输层与归一不接触数据库。

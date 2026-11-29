@@ -3,7 +3,7 @@ import { companyBySlug, latestPosts, listPosts, openWebDatabase, postYears, sear
 export const prerender = false;
 
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import IndexSheet from "../../components/IndexSheet.astro";
+import IndexSheet from "../../components/sheets/IndexSheet.astro";
 import { INDEX_PAGE_SIZE, pageCount, pageOffset, searchHref, type IndexEmptyAction, type IndexFacetGroup, type IndexFacetItem, type IndexRailModule } from "../../lib/sheet";
 import { companyDisplayName } from "../../lib/i18n/company";
 import { formatCount, localizePath, resolveLocale, useTranslations } from "../../lib/i18n";
