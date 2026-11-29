@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { load, type CheerioAPI } from "cheerio";
-import { DetailError, errorMessage } from "../errors";
+import { DetailError, errorCategory, errorMessage } from "../errors";
 import { htmlToText } from "../extract";
 import { fetchPageText } from "../fetch";
 import type { AdapterContext } from "./types";
@@ -20,10 +20,18 @@ export const fetchDetailContent = Effect.fnUntraced(function* (
 ): Effect.fn.Return<DetailContent, DetailError> {
   const html = yield* fetchPageText(ctx.fetcher, url, `详情页（${url}）`, {
     conditional: false,
-  }).pipe(Effect.mapError((error) => new DetailError({ url, message: error.message })));
+  }).pipe(
+    Effect.mapError(
+      (error) => new DetailError({ url, message: error.message, category: error.category }),
+    ),
+  );
 
   if (html === null) {
-    return yield* new DetailError({ url, message: `详情页未变化但本地没有正文：${url}` });
+    return yield* new DetailError({
+      url,
+      message: `详情页未变化但本地没有正文：${url}`,
+      category: "parse",
+    });
   }
 
   return yield* Effect.try({
@@ -39,6 +47,11 @@ export const fetchDetailContent = Effect.fnUntraced(function* (
       }
       return { $, contentHtml, body };
     },
-    catch: (cause) => new DetailError({ url, message: errorMessage(cause) }),
+    catch: (cause) =>
+      new DetailError({
+        url,
+        message: errorMessage(cause),
+        category: errorCategory(cause, "parse"),
+      }),
   });
 });

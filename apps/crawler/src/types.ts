@@ -53,6 +53,8 @@ export interface SourceReport {
   updated: number;
   unchanged: number;
   failed: number;
+  skipped: number;
+  rejected: number;
   requests: number;
   notModified: number;
   pages: number;
@@ -67,6 +69,8 @@ export interface CrawlReport {
   inserted: number;
   updated: number;
   failed: number;
+  skipped: number;
+  rejected: number;
   requests: number;
 }
 

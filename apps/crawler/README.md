@@ -46,5 +46,7 @@ Bun、Effect（v4）、`fetch`、Cheerio、`rss-parser`、`robots-parser`、Driz
 - 同一 origin 并发 ≤ 1、间隔 ≥ 1s；遵守 robots 与 `Crawl-delay`；不携带登录态。
 - 新增源 = 一个适配器文件 + `@boguan/catalog` 的一条 `SOURCES` 记录，管道代码不动。
 - 解析失败必须抛错并进 `crawl_failures`，不静默写入空数据；拒绝入库要有原因（verdict / tagged error）。
+- 失败分类随行落库：`crawl_failures.category` ∈ robots / scope / http / network / parse / title / config。
+- 每源一行的 `crawl_runs.dispositions` 汇总非零计数：`{"skipped":{"off-site":n,"duplicate-in-run":n,"invalid-url":n},"rejected":{"no-title":n},"failures":{"detail.network":n}}`；批次日志与 `SourceReport` 带跳过 / 拒绝总数。
 - 正文只交给 `@boguan/body-store`，不写进数据库，也不进日志。
 - 写库只发生在 `commit.ts` 与运行记录落库；适配器、传输层与归一不接触数据库。

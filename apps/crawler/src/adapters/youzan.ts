@@ -41,7 +41,12 @@ const sitemapUrls = Effect.fnUntraced(function* (
   const xml = yield* fetchPageText(ctx.fetcher, source, `站点地图（${source}）`).pipe(
     Effect.mapError(
       (error) =>
-        new DiscoveryError({ source: ctx.source.slug, url: source, message: error.message }),
+        new DiscoveryError({
+          source: ctx.source.slug,
+          url: source,
+          message: error.message,
+          category: error.category,
+        }),
     ),
   );
   if (xml === null) return [];
@@ -52,6 +57,7 @@ const sitemapUrls = Effect.fnUntraced(function* (
       source: ctx.source.slug,
       url: source,
       message: `站点地图里没有文章 URL，路径或格式可能变了：${source}`,
+      category: "parse",
     });
   }
 
