@@ -1,8 +1,11 @@
+import { Effect } from "effect";
 import { hasCodeInHtml } from "@boguan/domain";
 import { load, type Cheerio } from "cheerio";
 import type { Element } from "domhandler";
 import { fetchDetailContent } from "./detail";
-import type { Detail, ListItem, TagRef } from "../types";
+import { DiscoveryError, errorMessage } from "../errors";
+import { fetchPage } from "../fetch";
+import type { ListItem, TagRef } from "../types";
 import type { SourceAdapter } from "./types";
 
 function stripLabel(text: string, label: string): string {
@@ -25,48 +28,72 @@ export const dewuAdapter: SourceAdapter = {
     return url.toString();
   },
 
-  async fetchList(ctx, page) {
+  fetchList(ctx, page) {
     const url = this.pageUrl(ctx.source.listUrl, page);
-    const response = await ctx.fetcher.page(url);
-    if (!response.text) throw new Error(response.error ?? `列表页为空：${url}`);
+    const fail = (cause: unknown) =>
+      new DiscoveryError({ source: ctx.source.slug, url, message: errorMessage(cause) });
 
-    const $ = load(response.text);
-    const items: ListItem[] = [];
+    return Effect.gen(function* () {
+      const response = yield* fetchPage(ctx.fetcher, url).pipe(Effect.mapError(fail));
+      const text = response.text;
+      if (!text) {
+        return yield* new DiscoveryError({
+          source: ctx.source.slug,
+          url,
+          message: response.error ?? `列表页为空：${url}`,
+        });
+      }
 
-    $("li.article-item").each((_, element) => {
-      const card = $(element);
-      const anchor = card.find("h3 a").first();
-      const title = anchor.text().replace(/\s+/g, " ").trim();
-      const href = anchor.attr("href");
-      if (!title || !href) return;
+      const items = yield* Effect.try({
+        try: () => {
+          const $ = load(text);
+          const parsed: ListItem[] = [];
 
-      const other = card.find("p.other span");
-      items.push({
-        url: new URL(href, url).toString(),
-        title,
-        summary: card.find("p.description").first().text().trim() || undefined,
-        author: stripLabel(other.eq(1).text().trim(), "编辑") || undefined,
-        publishedAtRaw: other.last().text().trim() || undefined,
-        tags: cardTags(card),
+          $("li.article-item").each((_, element) => {
+            const card = $(element);
+            const anchor = card.find("h3 a").first();
+            const title = anchor.text().replace(/\s+/g, " ").trim();
+            const href = anchor.attr("href");
+            if (!title || !href) return;
+
+            const other = card.find("p.other span");
+            parsed.push({
+              url: new URL(href, url).toString(),
+              title,
+              summary: card.find("p.description").first().text().trim() || undefined,
+              author: stripLabel(other.eq(1).text().trim(), "编辑") || undefined,
+              publishedAtRaw: other.last().text().trim() || undefined,
+              tags: cardTags(card),
+            });
+          });
+          return parsed;
+        },
+        catch: fail,
       });
-    });
 
-    if (items.length === 0 && page === 1) {
-      throw new Error(`列表页解析出 0 条，选择器可能失效：${url}`);
-    }
-    return items;
+      if (items.length === 0 && page === 1) {
+        return yield* new DiscoveryError({
+          source: ctx.source.slug,
+          url,
+          message: `列表页解析出 0 条，选择器可能失效：${url}`,
+        });
+      }
+      return items;
+    });
   },
 
-  async fetchDetail(ctx, url): Promise<Detail> {
-    const { $, contentHtml, body } = await fetchDetailContent(ctx, url, "#articleCont");
-    const category = stripLabel($(".category").first().text().trim(), "归类");
-    return {
-      title: $("h1.title").first().text().trim() || undefined,
-      body,
-      hasCode: hasCodeInHtml(contentHtml),
-      author: stripLabel($(".author").first().text().trim(), "编辑") || undefined,
-      publishedAtRaw: $(".created-at").first().text().trim() || undefined,
-      tags: category ? [{ raw: category, name: category }] : [],
-    };
+  fetchDetail(ctx, url) {
+    return Effect.gen(function* () {
+      const { $, contentHtml, body } = yield* fetchDetailContent(ctx, url, "#articleCont");
+      const category = stripLabel($(".category").first().text().trim(), "归类");
+      return {
+        title: $("h1.title").first().text().trim() || undefined,
+        body,
+        hasCode: hasCodeInHtml(contentHtml),
+        author: stripLabel($(".author").first().text().trim(), "编辑") || undefined,
+        publishedAtRaw: $(".created-at").first().text().trim() || undefined,
+        tags: category ? [{ raw: category, name: category }] : [],
+      };
+    });
   },
 };

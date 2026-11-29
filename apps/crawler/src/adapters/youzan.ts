@@ -1,11 +1,13 @@
+import { Effect } from "effect";
 import { hasCodeInHtml } from "@boguan/domain";
 import type { CheerioAPI } from "cheerio";
 import { fetchDetailContent } from "./detail";
+import { DiscoveryError } from "../errors";
 import { firstTextNode } from "../extract";
-import { requirePageText } from "../fetch";
+import { fetchPageText } from "../fetch";
 import { parseSitemapUrls } from "../sitemap";
-import type { Detail, ListItem, TagRef } from "../types";
-import type { SourceAdapter } from "./types";
+import type { ListItem, TagRef } from "../types";
+import type { AdapterContext, SourceAdapter } from "./types";
 
 const TAG_PREFIX = "tag-";
 
@@ -30,23 +32,33 @@ export function isPostUrl(url: URL): boolean {
   return !RESERVED_SEGMENTS.has(match[1]!.toLowerCase());
 }
 
-async function sitemapUrls(ctx: Parameters<SourceAdapter["fetchList"]>[0]): Promise<string[]> {
+const sitemapUrls = Effect.fnUntraced(function* (
+  ctx: AdapterContext,
+): Effect.fn.Return<string[], DiscoveryError> {
   const source = ctx.source.listUrl;
   if (cache?.source === source) return cache.urls;
 
-  const response = await ctx.fetcher.page(source);
-  const xml = requirePageText(response, `站点地图（${source}）`);
+  const xml = yield* fetchPageText(ctx.fetcher, source, `站点地图（${source}）`).pipe(
+    Effect.mapError(
+      (error) =>
+        new DiscoveryError({ source: ctx.source.slug, url: source, message: error.message }),
+    ),
+  );
   if (xml === null) return [];
 
   const urls = parseSitemapUrls(xml, source, { keep: isPostUrl });
   if (urls.length === 0) {
-    throw new Error(`站点地图里没有文章 URL，路径或格式可能变了：${source}`);
+    return yield* new DiscoveryError({
+      source: ctx.source.slug,
+      url: source,
+      message: `站点地图里没有文章 URL，路径或格式可能变了：${source}`,
+    });
   }
 
-  ctx.log(`站点地图给出 ${urls.length} 篇文章`);
+  yield* ctx.log(`站点地图给出 ${urls.length} 篇文章`);
   cache = { source, urls };
   return urls;
-}
+});
 
 function tagNameMap($: CheerioAPI): Map<string, string> {
   const map = new Map<string, string>();
@@ -84,25 +96,28 @@ export const youzanAdapter: SourceAdapter = {
     return listUrl;
   },
 
-  async fetchList(ctx, page) {
-    const urls = await sitemapUrls(ctx);
-    const start = (page - 1) * SITEMAP_PAGE_SIZE;
-    if (start >= urls.length) return [];
+  fetchList(ctx, page) {
+    return Effect.gen(function* () {
+      const urls = yield* sitemapUrls(ctx);
+      const start = (page - 1) * SITEMAP_PAGE_SIZE;
+      if (start >= urls.length) return [];
 
-    const items: ListItem[] = urls.slice(start, start + SITEMAP_PAGE_SIZE).map((url) => ({ url }));
-    return items;
+      return urls.slice(start, start + SITEMAP_PAGE_SIZE).map((url): ListItem => ({ url }));
+    });
   },
 
-  async fetchDetail(ctx, url): Promise<Detail> {
-    const { $, contentHtml, body } = await fetchDetailContent(ctx, url, ".post-content");
-    return {
-      title: $(".post-title").first().text().trim() || $("h1").first().text().trim() || undefined,
-      body,
-      hasCode: hasCodeInHtml(contentHtml),
-      author: $(".post-author a").first().text().trim() || undefined,
-      publishedAtRaw: firstTextNode($(".post-date").get(0)),
-      tags: tagsFromClass($("article.post").first().attr("class"), tagNameMap($)),
-      coverUrl: $(".post-header img").first().attr("src") ?? undefined,
-    };
+  fetchDetail(ctx, url) {
+    return Effect.gen(function* () {
+      const { $, contentHtml, body } = yield* fetchDetailContent(ctx, url, ".post-content");
+      return {
+        title: $(".post-title").first().text().trim() || $("h1").first().text().trim() || undefined,
+        body,
+        hasCode: hasCodeInHtml(contentHtml),
+        author: $(".post-author a").first().text().trim() || undefined,
+        publishedAtRaw: firstTextNode($(".post-date").get(0)),
+        tags: tagsFromClass($("article.post").first().attr("class"), tagNameMap($)),
+        coverUrl: $(".post-header img").first().attr("src") ?? undefined,
+      };
+    });
   },
 };

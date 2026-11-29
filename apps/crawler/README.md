@@ -4,15 +4,21 @@
 
 抓取进程：传输（限速、robots、条件请求、重试、编码）、源适配器、归一、入库编排与收尾去重。入口是 `src/cli.ts`，由仓库根的 `crawl` 脚本触发。
 
-| 文件               | 职责                                                 |
-| :----------------- | :--------------------------------------------------- |
-| `src/cli.ts`       | 参数解析与模式分派                                   |
-| `src/fetch.ts`     | 唯一的发请求入口：按 origin 排队、robots、重试、编码 |
-| `src/robots.ts`    | robots.txt 抓取与缓存                                |
-| `src/adapters/`    | 每个源一个文件，声明 `capabilities` 并解析列表与详情 |
-| `src/normalize.ts` | canonical URL、时间、摘要、标题归一、指纹            |
-| `src/pipeline.ts`  | 单条目的入库判断与写库、批次收尾                     |
-| `src/sitemap.ts`   | sitemap 作为列表入口时的解析                         |
+编排基于 Effect：数据库、抓取器、正文存储与日志是四个 `Context.Service`（`src/context.ts`），由 `pipeline.ts` 组装 Layer 注入；错误走类型化通道（`src/errors.ts`：DiscoveryError / DetailError / FetchError / DatabaseError / NoSourcesError）。
+
+| 文件                | 职责                                                                                 |
+| :------------------ | :----------------------------------------------------------------------------------- |
+| `src/cli.ts`        | 参数解析与模式分派                                                                   |
+| `src/pipeline.ts`   | 批次编排：运行计划、`crawl_jobs` 记录、逐源分派、汇总与收尾去重                      |
+| `src/source-run.ts` | 单源运行：翻页发现（水位早停）、逐条计划与执行、`crawl_runs` / 来源状态落库          |
+| `src/plan.ts`       | 纯函数决策：canonical URL、运行内去重、列表级归一、是否进详情页、是否只动元数据      |
+| `src/normalize.ts`  | 归一与判定：返回 Accepted / Rejected(原因)，不再返回裸 null                          |
+| `src/commit.ts`     | 提交用例：幂等写入（posts + 正文文件 + FTS + 标签），唯一允许写库的阶段              |
+| `src/tags.ts`       | 标签解析（alias / 自动落库 / 未映射收集）与回写                                      |
+| `src/fetch.ts`      | 唯一的发请求入口：按 origin 排队、robots、重试、编码；`fetchPageText` 为 Effect 封装 |
+| `src/robots.ts`     | robots.txt 抓取与缓存                                                                |
+| `src/adapters/`     | 每个源一个文件，声明 `capabilities`，`fetchList` / `fetchDetail` 返回 Effect         |
+| `src/sitemap.ts`    | sitemap 作为列表入口时的解析                                                         |
 
 ## 命令
 
@@ -31,12 +37,13 @@
 
 ## 技术栈
 
-Bun、`fetch`、Cheerio、`rss-parser`、`robots-parser`、Drizzle；@boguan/database、@boguan/domain、@boguan/search、@boguan/catalog、@boguan/body-store。
+Bun、Effect（v4）、`fetch`、Cheerio、`rss-parser`、`robots-parser`、Drizzle；@boguan/database、@boguan/domain、@boguan/search、@boguan/catalog、@boguan/body-store。
 
 ## 约束
 
-- 发请求只能经 `fetch.ts`；适配器不得直接 `fetch`。
+- 发请求只能经 `fetch.ts` 的 `PoliteFetcher`；适配器不得直接 `fetch`。
 - 同一 origin 并发 ≤ 1、间隔 ≥ 1s；遵守 robots 与 `Crawl-delay`；不携带登录态。
 - 新增源 = 一个适配器文件 + `@boguan/catalog` 的一条 `SOURCES` 记录，管道代码不动。
-- 解析失败必须抛错并进 `crawl_failures`，不静默写入空数据。
+- 解析失败必须抛错并进 `crawl_failures`，不静默写入空数据；拒绝入库要有原因（verdict / tagged error）。
 - 正文只交给 `@boguan/body-store`，不写进数据库，也不进日志。
+- 写库只发生在 `commit.ts` 与运行记录落库；适配器、传输层与归一不接触数据库。

@@ -1,8 +1,10 @@
+import { Effect } from "effect";
 import { hasCodeInHtml } from "@boguan/domain";
 import Parser from "rss-parser";
+import { DetailError, DiscoveryError, errorMessage } from "../errors";
 import { htmlToText } from "../extract";
-import { requirePageText } from "../fetch";
-import type { Detail, ListItem, TagRef } from "../types";
+import { fetchPageText } from "../fetch";
+import type { ListItem, TagRef } from "../types";
 import type { SourceAdapter } from "./types";
 
 export interface RssAdapterOptions {
@@ -43,52 +45,63 @@ export function createRssAdapter(options: RssAdapterOptions): SourceAdapter {
       return listUrl;
     },
 
-    async fetchList(ctx, page) {
-      if (page > 1) return [];
+    fetchList(ctx, page) {
+      const listUrl = ctx.source.listUrl;
+      const fail = (cause: unknown) =>
+        new DiscoveryError({ source: ctx.source.slug, url: listUrl, message: errorMessage(cause) });
 
-      const response = await ctx.fetcher.page(ctx.source.listUrl);
-      const xml = requirePageText(response, "feed");
-      if (xml === null) return [];
-      const feed = await parser.parseString(xml);
-      if (feed.items.length === 0) {
-        ctx.log("feed 里没有条目，检查 listUrl 是否还是订阅地址");
-        return [];
-      }
+      return Effect.gen(function* () {
+        if (page > 1) return [];
 
-      const items: ListItem[] = [];
-      for (const entry of feed.items) {
-        const url = str(entry.link) ?? str(entry.guid);
-        const title = str(entry.title);
-        if (!url || !title) continue;
+        const xml = yield* fetchPageText(ctx.fetcher, listUrl, "feed").pipe(Effect.mapError(fail));
+        if (xml === null) return [];
 
-        const encoded = str(entry["content:encoded"]);
-        const body = detail === "none" && encoded ? htmlToText(encoded) : undefined;
-        const hasCode = detail === "none" && encoded ? hasCodeInHtml(encoded) : undefined;
+        const feed = yield* Effect.tryPromise({ try: () => parser.parseString(xml), catch: fail });
+        if (feed.items.length === 0) {
+          yield* ctx.log("feed 里没有条目，检查 listUrl 是否还是订阅地址");
+          return [];
+        }
 
-        const categories: TagRef[] = (entry.categories ?? [])
-          .map((category) => str(category))
-          .filter((category): category is string => !!category)
-          .map((raw) => ({ raw }));
+        const items: ListItem[] = [];
+        for (const entry of feed.items) {
+          const url = str(entry.link) ?? str(entry.guid);
+          const title = str(entry.title);
+          if (!url || !title) continue;
 
-        items.push({
-          url,
-          title,
-          publishedAtRaw: str(entry.pubDate) ?? (dateFromUrl ? dateFromPath(url) : undefined),
-          summary: str(entry.contentSnippet) ?? str(entry.summary),
-          author: str(entry.creator) ?? str(entry.author),
-          tags: categories,
-          body,
-          hasCode,
-        });
-      }
-      return items;
+          const encoded = str(entry["content:encoded"]);
+          const body = detail === "none" && encoded ? htmlToText(encoded) : undefined;
+          const hasCode = detail === "none" && encoded ? hasCodeInHtml(encoded) : undefined;
+
+          const categories: TagRef[] = (entry.categories ?? [])
+            .map((category) => str(category))
+            .filter((category): category is string => !!category)
+            .map((raw) => ({ raw }));
+
+          items.push({
+            url,
+            title,
+            publishedAtRaw: str(entry.pubDate) ?? (dateFromUrl ? dateFromPath(url) : undefined),
+            summary: str(entry.contentSnippet) ?? str(entry.summary),
+            author: str(entry.creator) ?? str(entry.author),
+            tags: categories,
+            body,
+            hasCode,
+          });
+        }
+        return items;
+      });
     },
 
-    async fetchDetail(ctx, url): Promise<Detail> {
-      const response = await ctx.fetcher.page(url, { conditional: false });
-      const html = requirePageText(response, "详情页");
-      if (html === null) throw new Error(`详情页未变化但本地没有正文：${url}`);
-      return { body: htmlToText(html), hasCode: hasCodeInHtml(html) };
+    fetchDetail(ctx, url) {
+      return Effect.gen(function* () {
+        const html = yield* fetchPageText(ctx.fetcher, url, "详情页", {
+          conditional: false,
+        }).pipe(Effect.mapError((error) => new DetailError({ url, message: error.message })));
+        if (html === null) {
+          return yield* new DetailError({ url, message: `详情页未变化但本地没有正文：${url}` });
+        }
+        return { body: htmlToText(html), hasCode: hasCodeInHtml(html) };
+      });
     },
   };
 }

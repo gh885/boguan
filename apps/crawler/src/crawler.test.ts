@@ -17,7 +17,7 @@ import * as schema from "@boguan/database/ops";
 import { migrationsFolder } from "@boguan/database/ops";
 import { isPostUrl } from "./adapters/youzan";
 import { requirePageText, type FetchedPage } from "./fetch";
-import { TagResolver } from "./pipeline";
+import { TagResolver } from "./tags";
 import { parseSitemapUrls } from "./sitemap";
 import { normalizePost } from "./normalize";
 import { ruleTags } from "@boguan/catalog";
@@ -34,7 +34,7 @@ const TIMEZONE = "Asia/Shanghai";
 
 describe("normalizePost", () => {
   it("列表页缺的时间按源站时区补，标题与摘要都过归一", () => {
-    const post = normalizePost({
+    const verdict = normalizePost({
       item: {
         url: "/2026/10/29/AI-Coding.html?utm_source=wx#top",
         title: "  如何在“不能出错”的系统里使用 AI Coding？ ",
@@ -44,6 +44,7 @@ describe("normalizePost", () => {
       timezone: TIMEZONE,
       base: "https://tech.meituan.com/rss.xml",
     });
+    const post = verdict._tag === "Accepted" ? verdict.post : undefined;
 
     expect(post?.canonicalUrl).toBe("https://tech.meituan.com/2026/10/29/AI-Coding.html");
     expect(post?.title).toBe("如何在“不能出错”的系统里使用 AI Coding？");
@@ -59,18 +60,18 @@ describe("normalizePost", () => {
         timezone: TIMEZONE,
         base: "https://a.com",
       }),
-    ).toBeNull();
+    ).toEqual({ _tag: "Rejected", reason: "missing-title" });
     expect(
       normalizePost({
         item: { url: "mailto:a@b.c", title: "t" },
         timezone: TIMEZONE,
         base: "https://a.com",
       }),
-    ).toBeNull();
+    ).toEqual({ _tag: "Rejected", reason: "invalid-url" });
   });
 
   it("详情页字段优先于列表页，正文超长会被截断", () => {
-    const post = normalizePost({
+    const verdict = normalizePost({
       item: { url: "https://a.com/p", title: "标题", author: "列表作者", body: "列表正文" },
       detail: {
         author: "详情作者",
@@ -80,6 +81,7 @@ describe("normalizePost", () => {
       timezone: TIMEZONE,
       base: "https://a.com",
     });
+    const post = verdict._tag === "Accepted" ? verdict.post : undefined;
     expect(post?.author).toBe("详情作者");
     expect(post?.body.length).toBe(60_000);
     expect(post?.tags).toEqual([{ raw: "big-data", name: "大数据" }]);
@@ -128,7 +130,7 @@ describe("sitemap 当列表入口", () => {
 
 describe("列表只给 URL 的源", () => {
   it("标题与时间由详情页补", () => {
-    const post = normalizePost({
+    const verdict = normalizePost({
       item: { url: "https://tech.youzan.com/cut-boy/" },
       detail: {
         title: "  《切男孩》—— 一次图片服务重构 ",
@@ -138,6 +140,7 @@ describe("列表只给 URL 的源", () => {
       timezone: TIMEZONE,
       base: "https://tech.youzan.com/sitemap-posts.xml",
     });
+    const post = verdict._tag === "Accepted" ? verdict.post : undefined;
 
     expect(post?.title).toBe("《切男孩》—— 一次图片服务重构");
     expect(post?.publishedAt).toBe("2022-10-27T16:00:00.000Z");
@@ -152,7 +155,7 @@ describe("列表只给 URL 的源", () => {
         timezone: TIMEZONE,
         base: "https://tech.youzan.com/sitemap-posts.xml",
       }),
-    ).toBeNull();
+    ).toEqual({ _tag: "Rejected", reason: "missing-title" });
   });
 });
 
