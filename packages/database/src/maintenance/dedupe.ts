@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../connection";
 import { posts } from "../schema";
+import { VISIBLE } from "../queries/posts";
 
 const DEDUPE_WINDOW_MS = 3 * 24 * 60 * 60 * 1000;
 
@@ -24,7 +25,7 @@ export function dedupe(db: Db, log: (message: string) => void = () => {}): numbe
               p.published_at as publishedAt, s.priority as priority
        from posts p
        join sources s on s.id = p.source_id
-       where p.duplicate_of_id is null and p.is_visible = 1
+       where ${VISIBLE}
          and exists (
            select 1 from posts q
            where q.company_id = p.company_id and q.title_norm = p.title_norm and q.id <> p.id

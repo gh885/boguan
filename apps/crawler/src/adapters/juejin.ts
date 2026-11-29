@@ -1,6 +1,7 @@
 import { Effect } from "effect";
-import { DiscoveryError, errorCategory, errorMessage, type FailureCategory } from "../core/errors";
-import { failureCategory, fetchPage } from "../net/fetch";
+import { collapseWhitespace } from "@boguan/domain";
+import { DiscoveryError, discoveryFail } from "../core/errors";
+import { ensureFirstPage, fetchListText } from "./detail";
 import type { ListItem, TagRef } from "../core/model";
 import type { SourceAdapter } from "./types";
 
@@ -36,14 +37,14 @@ export function juejinUserId(listUrl: string): string {
   return userId;
 }
 
-export function juejinListUrl(listUrl: string, page: number): string {
-  const url = new URL(listUrl);
-  if (page > 1) url.searchParams.set("cursor", String((page - 1) * JUEJIN_PAGE_SIZE));
-  return url.toString();
-}
-
 export function juejinRequestCursor(page: number): string {
   return String((page - 1) * JUEJIN_PAGE_SIZE);
+}
+
+export function juejinListUrl(listUrl: string, page: number): string {
+  const url = new URL(listUrl);
+  if (page > 1) url.searchParams.set("cursor", juejinRequestCursor(page));
+  return url.toString();
 }
 
 export function parseJuejinList(payload: JuejinListResponse): ListItem[] {
@@ -60,7 +61,7 @@ export function parseJuejinList(payload: JuejinListResponse): ListItem[] {
       .filter((name): name is string => !!name)
       .map((name) => ({ raw: name, name }));
 
-    const title = info.title?.replace(/\s+/g, " ").trim();
+    const title = info.title ? collapseWhitespace(info.title) : undefined;
     const ctime = typeof info.ctime === "string" ? Number(info.ctime) : info.ctime;
     parsed.push({
       url: `${POST_URL_BASE}${articleId}`,
@@ -87,13 +88,7 @@ export const juejinAdapter: SourceAdapter = {
 
   fetchList(ctx, page) {
     const url = juejinListUrl(ctx.source.listUrl, page);
-    const fail = (cause: unknown) =>
-      new DiscoveryError({
-        source: ctx.source.slug,
-        url,
-        message: errorMessage(cause),
-        category: errorCategory(cause, "parse"),
-      });
+    const fail = discoveryFail(ctx.source.slug, url);
 
     return Effect.gen(function* () {
       const userId = yield* Effect.try({
@@ -101,7 +96,7 @@ export const juejinAdapter: SourceAdapter = {
         catch: fail,
       });
 
-      const response = yield* fetchPage(ctx.fetcher, url, {
+      const text = yield* fetchListText(ctx, url, "列表接口", {
         method: "POST",
         conditional: false,
         contentType: "application/json",
@@ -111,18 +106,7 @@ export const juejinAdapter: SourceAdapter = {
           cursor: juejinRequestCursor(page),
           limit: JUEJIN_PAGE_SIZE,
         }),
-      }).pipe(Effect.mapError(fail));
-
-      const text = response.text;
-      if (!text) {
-        const message = response.error ?? `列表接口返回为空：${url}`;
-        return yield* new DiscoveryError({
-          source: ctx.source.slug,
-          url,
-          message,
-          category: failureCategory(message),
-        });
-      }
+      });
 
       const payload = yield* Effect.try({
         try: () => JSON.parse(text) as JuejinListResponse,
@@ -133,19 +117,12 @@ export const juejinAdapter: SourceAdapter = {
           source: ctx.source.slug,
           url,
           message: `列表接口返回错误 ${payload.err_no}：${payload.err_msg ?? "无错误信息"}`,
-          category: "parse" as FailureCategory,
+          category: "parse",
         });
       }
 
       const items = parseJuejinList(payload);
-      if (items.length === 0 && page === 1) {
-        return yield* new DiscoveryError({
-          source: ctx.source.slug,
-          url,
-          message: `列表接口第 1 页解析出 0 条，接口或账号可能失效：${url}`,
-          category: "parse" as FailureCategory,
-        });
-      }
+      yield* ensureFirstPage(ctx, url, items, page, "列表接口");
       return items;
     });
   },

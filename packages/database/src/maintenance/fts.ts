@@ -5,11 +5,21 @@ export function deletePostFts(db: Db, postId: number): void {
   db.$client.prepare("delete from posts_fts where rowid = ?").run(postId);
 }
 
-export function upsertPostFts(db: Db, postId: number, title: string, body: string): void {
-  deletePostFts(db, postId);
+function insertPostFts(db: Db, postId: number, title: string, body: string): void {
   db.$client
     .prepare("insert into posts_fts (rowid, title_tokens, body_tokens) values (?, ?, ?)")
     .run(postId, segment(title), segment(body));
+}
+
+export function upsertPostFts(db: Db, postId: number, title: string, body: string): void {
+  deletePostFts(db, postId);
+  insertPostFts(db, postId, title, body);
+}
+
+export function postIds(db: Db): number[] {
+  return (db.$client.prepare("select id from posts").all() as { id: number }[]).map(
+    (row) => row.id,
+  );
 }
 
 export interface FtsReport {
@@ -23,9 +33,7 @@ export function checkFts(db: Db): FtsReport {
       (row) => row.id,
     ),
   );
-  const posts = new Set(
-    (db.$client.prepare("select id from posts").all() as { id: number }[]).map((row) => row.id),
-  );
+  const posts = new Set(postIds(db));
 
   const report: FtsReport = { missing: [], orphan: [] };
   for (const id of posts) if (!indexed.has(id)) report.missing.push(id);
@@ -46,9 +54,7 @@ export function rebuildAllPostFts(db: Db, loadBody: (postId: number) => string |
     db.$client.prepare("delete from posts_fts").run();
     for (const row of rows) {
       const body = loadBody(row.id) ?? "";
-      db.$client
-        .prepare("insert into posts_fts (rowid, title_tokens, body_tokens) values (?, ?, ?)")
-        .run(row.id, segment(row.title), segment(body));
+      insertPostFts(db, row.id, row.title, body);
     }
     return rows.length;
   });

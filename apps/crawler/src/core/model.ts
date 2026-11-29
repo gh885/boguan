@@ -61,6 +61,21 @@ export interface SourceReport {
   note?: string;
 }
 
+export const emptyReport = (source: Pick<SourceRow, "slug" | "name">): SourceReport => ({
+  slug: source.slug,
+  name: source.name,
+  status: "ok",
+  inserted: 0,
+  updated: 0,
+  unchanged: 0,
+  failed: 0,
+  skipped: 0,
+  rejected: 0,
+  requests: 0,
+  notModified: 0,
+  pages: 0,
+});
+
 export interface CrawlReport {
   jobId: number;
   mode: CrawlMode;

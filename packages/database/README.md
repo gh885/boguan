@@ -9,7 +9,7 @@ SQLite 的 schema、迁移与全部读写能力。单一包、按能力分入口
 | `@boguan/database/web-read` | Web（页面、endpoint、构建与 SSR） | 只读连接 + 列表与检索查询             |
 | `@boguan/database/crawler`  | crawler                           | 读写连接 + 表 + FTS 写入              |
 | `@boguan/database/ops`      | ops                               | 读写连接 + 迁移 + FTS 对账与重建 + 表 |
-| `@boguan/database`          | 需要表定义的只读场景              | 表对象                                |
+| `@boguan/database/testing`  | 各处测试                          | 内存库构造器（迁移到最新）            |
 
 `web-read` 不导出读写连接，也不导出 FTS 写入：页面拿不到写库能力，不是靠自律。
 

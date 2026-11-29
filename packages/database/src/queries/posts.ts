@@ -67,7 +67,7 @@ function fromFor(filters: ListFilters): string {
   return filters.companySlug ? FROM : "from posts p";
 }
 
-function page(options: PageOptions): { limit: number; offset: number } {
+export function page(options: PageOptions): { limit: number; offset: number } {
   return {
     limit: Math.max(1, Math.min(options.limit ?? 20, 100)),
     offset: Math.max(0, options.offset ?? 0),
@@ -181,10 +181,12 @@ export interface EditionSummary {
   count: number;
 }
 
+const EDITION_DAY_SQL = "+8 hours";
+
 export function editionSummaries(db: Db): EditionSummary[] {
   const rows = db.$client
     .prepare(
-      `select date(p.first_seen_at, '+8 hours') as day, count(*) as count
+      `select date(p.first_seen_at, '${EDITION_DAY_SQL}') as day, count(*) as count
        from posts p
        where ${VISIBLE}
        group by day

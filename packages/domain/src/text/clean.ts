@@ -14,6 +14,11 @@ export function collapseWhitespace(input: string): string {
     .trim();
 }
 
+export function cleanText(input: string | null | undefined): string | null {
+  const text = collapseWhitespace(decodeEntities(input ?? ""));
+  return text.length > 0 ? text : null;
+}
+
 const BLOCK_BOUNDARY =
   /<\s*(?:br|hr|\/p|\/div|\/li|\/h[1-6]|\/blockquote|\/pre|\/tr|\/section|\/article)\s*\/?>/gi;
 

@@ -1,10 +1,9 @@
 import { Effect } from "effect";
-import { hasCodeInHtml } from "@boguan/domain";
+import { collapseWhitespace, hasCodeInHtml } from "@boguan/domain";
 import { load, type Cheerio } from "cheerio";
 import type { Element } from "domhandler";
-import { fetchDetailContent } from "./detail";
-import { DiscoveryError, errorCategory, errorMessage, type FailureCategory } from "../core/errors";
-import { failureCategory, fetchPage } from "../net/fetch";
+import { ensureFirstPage, fetchDetailContent, fetchListText } from "./detail";
+import { discoveryFail } from "../core/errors";
 import type { ListItem, TagRef } from "../core/model";
 import type { SourceAdapter } from "./types";
 
@@ -30,26 +29,10 @@ export const dewuAdapter: SourceAdapter = {
 
   fetchList(ctx, page) {
     const url = this.pageUrl(ctx.source.listUrl, page);
-    const fail = (cause: unknown) =>
-      new DiscoveryError({
-        source: ctx.source.slug,
-        url,
-        message: errorMessage(cause),
-        category: errorCategory(cause, "parse"),
-      });
+    const fail = discoveryFail(ctx.source.slug, url);
 
     return Effect.gen(function* () {
-      const response = yield* fetchPage(ctx.fetcher, url).pipe(Effect.mapError(fail));
-      const text = response.text;
-      if (!text) {
-        const message = response.error ?? `列表页为空：${url}`;
-        return yield* new DiscoveryError({
-          source: ctx.source.slug,
-          url,
-          message,
-          category: failureCategory(message),
-        });
-      }
+      const text = yield* fetchListText(ctx, url, "列表页");
 
       const items = yield* Effect.try({
         try: () => {
@@ -59,7 +42,7 @@ export const dewuAdapter: SourceAdapter = {
           $("li.article-item").each((_, element) => {
             const card = $(element);
             const anchor = card.find("h3 a").first();
-            const title = anchor.text().replace(/\s+/g, " ").trim();
+            const title = collapseWhitespace(anchor.text());
             const href = anchor.attr("href");
             if (!title || !href) return;
 
@@ -78,14 +61,7 @@ export const dewuAdapter: SourceAdapter = {
         catch: fail,
       });
 
-      if (items.length === 0 && page === 1) {
-        return yield* new DiscoveryError({
-          source: ctx.source.slug,
-          url,
-          message: `列表页解析出 0 条，选择器可能失效：${url}`,
-          category: "parse" as FailureCategory,
-        });
-      }
+      yield* ensureFirstPage(ctx, url, items, page, "列表页");
       return items;
     });
   },

@@ -1,5 +1,7 @@
 import { DateTime } from "luxon";
 
+export const DEFAULT_TIME_ZONE = "Asia/Shanghai";
+
 const HAS_OFFSET = /(?:Z|[+-]\d{2}:?\d{2}|\bGMT\b|\bUTC\b|\bUT\b)$/i;
 
 const LOCAL_FORMATS = [
@@ -36,7 +38,7 @@ function finish(date: DateTime | null): string | null {
 
 export function parsePublishedAt(
   raw: string | null | undefined,
-  timeZone = "Asia/Shanghai",
+  timeZone = DEFAULT_TIME_ZONE,
 ): string | null {
   const text = raw?.replace(/\u00a0/g, " ").trim();
   if (!text) return null;
@@ -58,7 +60,7 @@ export function parsePublishedAt(
 
 export function yearInTimeZone(
   iso: string | null | undefined,
-  timeZone = "Asia/Shanghai",
+  timeZone = DEFAULT_TIME_ZONE,
 ): number | null {
   if (!iso) return null;
   const date = DateTime.fromISO(iso, { zone: timeZone });
@@ -67,14 +69,14 @@ export function yearInTimeZone(
 
 export function dayInTimeZone(
   iso: string | null | undefined,
-  timeZone = "Asia/Shanghai",
+  timeZone = DEFAULT_TIME_ZONE,
 ): string | null {
   if (!iso) return null;
   const date = DateTime.fromISO(iso, { zone: timeZone });
   return date.isValid ? date.toFormat("yyyy-MM-dd") : null;
 }
 
-export function startOfDayInTimeZone(dayKey: string, timeZone = "Asia/Shanghai"): string | null {
+export function startOfDayInTimeZone(dayKey: string, timeZone = DEFAULT_TIME_ZONE): string | null {
   const date = DateTime.fromISO(dayKey, { zone: timeZone });
   if (!date.isValid) return null;
   return finish(date.startOf("day"));

@@ -8,19 +8,15 @@ import {
   sources,
   tags,
 } from "@boguan/database/crawler";
+import { freshDb } from "@boguan/database/testing";
 import { openBodyStore } from "@boguan/body-store";
-import { contentHash } from "@boguan/domain";
-import { Effect } from "effect";
-import Database from "better-sqlite3";
+import { contentHash, titleNorm } from "@boguan/domain";
+import { Cause, Effect, Exit } from "effect";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { describe, expect, it } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as schema from "@boguan/database/ops";
-import { migrationsFolder } from "@boguan/database/ops";
 import { isPostUrl } from "./adapters/youzan";
 import {
   JUEJIN_PAGE_SIZE,
@@ -28,20 +24,12 @@ import {
   juejinRequestCursor,
   parseJuejinList,
 } from "./adapters/juejin";
-import { requirePageText, type FetchedPage } from "./net/fetch";
+import { fetchPageText, type FetchedPage, type PoliteFetcher } from "./net/fetch";
 import { TagResolver } from "./persist/tags";
 import { parseSitemapUrls } from "./net/sitemap";
 import { normalizePost } from "./content/normalize";
 import { touchPost, type CommitEnv } from "./persist/commit";
 import { ruleTags } from "@boguan/catalog";
-
-function freshDb(): Db {
-  const raw = new Database(":memory:");
-  raw.pragma("foreign_keys = ON");
-  const db = drizzle(raw, { schema });
-  migrate(db, { migrationsFolder });
-  return db;
-}
 
 const TIMEZONE = "Asia/Shanghai";
 
@@ -225,7 +213,7 @@ function seedPost(db: Db, args: SeedArgs): number {
       companyId: company.id,
       canonicalUrl: `https://example.com/${args.source}-${args.title.length}-${args.publishedAt ?? "null"}`,
       title: args.title,
-      titleNorm: args.title.replace(/[^\p{L}\p{N}]+/gu, ""),
+      titleNorm: titleNorm(args.title),
       summary: "摘要",
       publishedAt: args.publishedAt,
       contentHash: `hash-${args.source}`,
@@ -236,29 +224,51 @@ function seedPost(db: Db, args: SeedArgs): number {
   return row.id;
 }
 
-describe("requirePageText", () => {
-  const page = (overrides: Partial<FetchedPage>): FetchedPage => ({
-    url: "https://a.com/",
-    status: 200,
-    text: "正文",
-    notModified: false,
-    denied: false,
-    error: null,
-    ...overrides,
-  });
+describe("fetchPageText", () => {
+  const fetcherOf = (overrides: Partial<FetchedPage>): PoliteFetcher =>
+    ({
+      page: async () => ({
+        url: "https://a.com/",
+        status: 200,
+        text: "正文",
+        notModified: false,
+        denied: false,
+        error: null,
+        ...overrides,
+      }),
+    }) as unknown as PoliteFetcher;
 
-  it("200 返回正文，304 返回 null（走跳过路径，不当成错误）", () => {
-    expect(requirePageText(page({}), "feed")).toBe("正文");
+  it("200 返回正文，304 返回 null（走跳过路径，不当成错误）", async () => {
+    expect(await Effect.runPromise(fetchPageText(fetcherOf({}), "https://a.com/", "feed"))).toBe(
+      "正文",
+    );
     expect(
-      requirePageText(page({ status: 304, text: null, notModified: true }), "feed"),
+      await Effect.runPromise(
+        fetchPageText(
+          fetcherOf({ status: 304, text: null, notModified: true }),
+          "https://a.com/",
+          "feed",
+        ),
+      ),
     ).toBeNull();
   });
 
-  it("其他失败抛错，错误串用 fetch 层给出的", () => {
-    expect(() => requirePageText(page({ text: null, error: "HTTP 403" }), "feed")).toThrow(
-      "HTTP 403",
+  it("其他失败进 FetchError，错误串用 fetch 层给出的", async () => {
+    const denied = await Effect.runPromiseExit(
+      fetchPageText(fetcherOf({ text: null, error: "HTTP 403" }), "https://a.com/", "feed"),
     );
-    expect(() => requirePageText(page({ text: null, error: null }), "feed")).toThrow("feed为空");
+    if (!Exit.isFailure(denied)) throw new Error("应当失败");
+    const cause = Cause.findErrorOption(denied.cause);
+    if (cause._tag !== "Some") throw new Error("没有错误对象");
+    expect(cause.value.message).toBe("HTTP 403");
+
+    const empty = await Effect.runPromiseExit(
+      fetchPageText(fetcherOf({ text: null, error: null }), "https://a.com/", "feed"),
+    );
+    if (!Exit.isFailure(empty)) throw new Error("应当失败");
+    const emptyCause = Cause.findErrorOption(empty.cause);
+    if (emptyCause._tag !== "Some") throw new Error("没有错误对象");
+    expect(emptyCause.value.message).toBe("feed为空");
   });
 });
 

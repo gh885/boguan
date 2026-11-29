@@ -3,7 +3,7 @@ import {
   contentHash,
   parsePublishedAt,
   yearInTimeZone,
-  decodeEntities,
+  cleanText,
   stripHtml,
   truncateSummary,
   stripSiteSuffix,
@@ -42,12 +42,6 @@ export interface NormalizeInput {
 export type NormalizeVerdict =
   | { readonly _tag: "Accepted"; readonly post: NormalizedPost }
   | { readonly _tag: "Rejected"; readonly reason: "missing-title" | "invalid-url" };
-
-function cleanText(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const text = decodeEntities(value).replace(/\s+/g, " ").trim();
-  return text ? text : null;
-}
 
 function buildSummary(item: ListItem, body: string): string {
   const fromSource = item.summary ? stripHtml(item.summary) : "";

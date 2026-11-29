@@ -1,11 +1,4 @@
-import {
-  type Db,
-  companies,
-  crawlJobs,
-  migrationsFolder,
-  posts,
-  sources,
-} from "@boguan/database/ops";
+import { type Db, crawlJobs, migrationsFolder, posts } from "@boguan/database/ops";
 import Database from "better-sqlite3";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -15,6 +8,7 @@ import * as schema from "@boguan/database/ops";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { seedDewuSource } from "../testing";
 
 function freshDb(dir: string): Db {
   const raw = new Database(join(dir, "boguan.db"));
@@ -22,22 +16,7 @@ function freshDb(dir: string): Db {
   const db = drizzle(raw, { schema });
   migrate(db, { migrationsFolder });
 
-  const company = db
-    .insert(companies)
-    .values({ slug: "dewu", name: "得物", nameEn: "Dewu" })
-    .returning()
-    .get();
-  const source = db
-    .insert(sources)
-    .values({
-      companyId: company.id,
-      slug: "dewu-tech",
-      name: "得物技术团队",
-      adapter: "dewu",
-      listUrl: "https://tech.dewu.com/",
-    })
-    .returning()
-    .get();
+  const { company, source } = seedDewuSource(db);
   db.insert(posts)
     .values({
       sourceId: source.id,

@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
     "./web-read": "./src/web-read.ts",
     "./crawler": "./src/crawler.ts",
-    "./ops": "./src/ops.ts"
+    "./ops": "./src/ops.ts",
+    "./testing": "./src/testing.ts"
   },
   "dependencies": {
     "@boguan/domain": "workspace:*",

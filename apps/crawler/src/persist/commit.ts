@@ -1,13 +1,12 @@
 import { Effect } from "effect";
 import { and, eq, ne } from "drizzle-orm";
-import { ruleTags } from "@boguan/catalog";
-import { HIDDEN_NON_ARTICLE, contentHash, isNonArticle } from "@boguan/domain";
+import { HIDDEN_NON_ARTICLE, contentHash, isAutoHideReason, isNonArticle } from "@boguan/domain";
 import { postTags, posts, tags, upsertPostFts, type Db } from "@boguan/database/crawler";
 import type { BodyStore } from "@boguan/body-store";
-import { DatabaseError, errorMessage } from "../core/errors";
+import { DatabaseError, dbFail } from "../core/errors";
 import type { NormalizedPost } from "../content/normalize";
 import type { TouchDecision } from "../pipeline/plan";
-import { TagResolver, writePostTags } from "./tags";
+import { TagResolver, withRuleFallback, writePostTags } from "./tags";
 import type { KnownPost, SourceRow } from "../core/model";
 
 export interface CommitEnv {
@@ -76,7 +75,11 @@ export const commitPost = (
             .get();
           bodies.put(row.id, body);
           upsertPostFts(db, row.id, post.title, body);
-          writePostTags(db, row.id, resolvedTags, post);
+          writePostTags(
+            db,
+            row.id,
+            withRuleFallback(db, resolvedTags, post.title, post.summary, body),
+          );
           return row;
         })();
         return {
@@ -119,9 +122,7 @@ export const commitPost = (
             coverUrl: post.coverUrl,
             contentHash: hash,
             lastSeenAt: now,
-            ...(existing.hiddenReason && existing.hiddenReason !== HIDDEN_NON_ARTICLE
-              ? {}
-              : visibility),
+            ...(isAutoHideReason(existing.hiddenReason) ? visibility : {}),
             duplicateOfId: null,
           })
           .where(eq(posts.id, existing.id))
@@ -129,7 +130,11 @@ export const commitPost = (
 
         if (body) bodies.put(existing.id, body);
         upsertPostFts(db, existing.id, post.title, body);
-        writePostTags(db, existing.id, resolvedTags, post);
+        writePostTags(
+          db,
+          existing.id,
+          withRuleFallback(db, resolvedTags, post.title, post.summary, body),
+        );
       })();
 
       return {
@@ -138,7 +143,7 @@ export const commitPost = (
         publishedAt: post.publishedAt,
       };
     },
-    catch: (cause) => new DatabaseError({ message: errorMessage(cause) }),
+    catch: dbFail,
   });
 
 export const touchPost = (
@@ -170,25 +175,20 @@ export const touchPost = (
 
       const resolved = resolver.resolve(decision.listLevel.tags, unmapped);
       const body = decision.listLevel.body || (bodies.read(postId) ?? "");
-      const finalTags =
-        resolved.length > 0
-          ? resolved
-          : ruleTags(decision.listLevel.title, decision.listLevel.summary, body).map((tag) => {
-              const row = db
-                .insert(tags)
-                .values({ slug: tag.slug, name: tag.name })
-                .onConflictDoUpdate({ target: tags.slug, set: { name: tag.name } })
-                .returning()
-                .get();
-              return { id: row.id, slug: row.slug, origin: "rule" as const };
-            });
+      const finalTags = withRuleFallback(
+        db,
+        resolved,
+        decision.listLevel.title,
+        decision.listLevel.summary,
+        body,
+      );
       const finalSlugs = finalTags.map((tag) => tag.slug).sort();
       if (
         finalSlugs.length !== existingSlugs.length ||
         finalSlugs.some((slug, index) => slug !== existingSlugs[index])
       ) {
-        writePostTags(db, postId, finalTags, { ...decision.listLevel, body });
+        writePostTags(db, postId, finalTags);
       }
     },
-    catch: (cause) => new DatabaseError({ message: errorMessage(cause) }),
+    catch: dbFail,
   });
