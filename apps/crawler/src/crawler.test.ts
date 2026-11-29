@@ -16,6 +16,12 @@ import { describe, expect, it } from "bun:test";
 import * as schema from "@boguan/database/ops";
 import { migrationsFolder } from "@boguan/database/ops";
 import { isPostUrl } from "./adapters/youzan";
+import {
+  JUEJIN_PAGE_SIZE,
+  juejinListUrl,
+  juejinRequestCursor,
+  parseJuejinList,
+} from "./adapters/juejin";
 import { requirePageText, type FetchedPage } from "./fetch";
 import { TagResolver } from "./tags";
 import { parseSitemapUrls } from "./sitemap";
@@ -274,6 +280,85 @@ describe("TagResolver", () => {
 });
 
 const noop = () => {};
+
+describe("掘金列表接口", () => {
+  const payload = {
+    err_no: 0,
+    err_msg: "success",
+    data: [
+      {
+        article_id: "7528706324262797346",
+        article_info: {
+          article_id: "7528706324262797346",
+          title: "Simple Editor - 高效智能地设计动效",
+          brief_content: "一、概述 动效设计已成为用户体验设计中不可或缺的一环。",
+          ctime: "1753063760",
+          visible_level: 0,
+        },
+        tags: [{ tag_name: "人工智能" }, { tag_name: "前端" }],
+        author_user_info: { user_name: "字节跳动技术团队" },
+      },
+      {
+        article_info: {
+          article_id: "7351301965031161890",
+          title: "火山引擎国际深度学习图像压缩挑战赛视频赛道蝉联冠军",
+          ctime: 1711574400,
+          visible_level: 1,
+        },
+        tags: [{ tag_name: "人工智能" }],
+      },
+      { article_info: { title: "没有 id 的条目会被跳过" } },
+    ],
+  };
+
+  it("解析出文章 URL、标题、ctime 时间、标签与作者，非公开与缺 id 的条目跳过", () => {
+    expect(parseJuejinList(payload)).toEqual([
+      {
+        url: "https://juejin.cn/post/7528706324262797346",
+        title: "Simple Editor - 高效智能地设计动效",
+        summary: "一、概述 动效设计已成为用户体验设计中不可或缺的一环。",
+        author: "字节跳动技术团队",
+        publishedAtRaw: "2025-07-21T02:09:20.000Z",
+        tags: [
+          { raw: "人工智能", name: "人工智能" },
+          { raw: "前端", name: "前端" },
+        ],
+      },
+    ]);
+  });
+
+  it("ctime 为数字时同样解析", () => {
+    expect(
+      parseJuejinList({
+        data: [{ article_info: { article_id: "1", title: "t", ctime: 1753063760 } }],
+      }),
+    ).toEqual([
+      {
+        url: "https://juejin.cn/post/1",
+        title: "t",
+        publishedAtRaw: "2025-07-21T02:09:20.000Z",
+      },
+    ]);
+  });
+
+  it("越界 cursor 的 data 为 null 视为翻到底，返回空数组", () => {
+    expect(parseJuejinList({ err_no: 0, data: null })).toEqual([]);
+  });
+
+  it("翻页 cursor 是每页 10 条的偏移量，listUrl 只带 user_id", () => {
+    expect(JUEJIN_PAGE_SIZE).toBe(10);
+    expect(juejinRequestCursor(1)).toBe("0");
+    expect(juejinRequestCursor(47)).toBe("460");
+    expect(
+      juejinListUrl(
+        "https://api.juejin.cn/content_api/v1/article/query_list?user_id=1838039172387262",
+        2,
+      ),
+    ).toBe(
+      "https://api.juejin.cn/content_api/v1/article/query_list?user_id=1838039172387262&cursor=10",
+    );
+  });
+});
 
 describe("跨源去重", () => {
   it("同公司 + 同标题 + 3 天内：priority 小的胜出，输家被标记（索引保留，查询时过滤）", () => {

@@ -34,6 +34,14 @@ export const SOURCES: readonly SourceEntry[] = [
     listUrl: "https://tech.dewu.com/",
     priority: 30,
   },
+  {
+    companySlug: "bytedance",
+    slug: "bytedance-juejin",
+    name: "字节跳动技术团队（掘金）",
+    adapter: "juejin",
+    listUrl: "https://api.juejin.cn/content_api/v1/article/query_list?user_id=1838039172387262",
+    priority: 40,
+  },
 ];
 
 export const DEFAULT_SOURCE_TIME_ZONE = "Asia/Shanghai";
