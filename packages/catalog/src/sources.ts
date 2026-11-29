@@ -42,6 +42,38 @@ export const SOURCES: readonly SourceEntry[] = [
     listUrl: "https://api.juejin.cn/content_api/v1/article/query_list?user_id=1838039172387262",
     priority: 40,
   },
+  {
+    companySlug: "meituan",
+    slug: "meituan-juejin",
+    name: "美团技术团队（掘金）",
+    adapter: "juejin",
+    listUrl: "https://api.juejin.cn/content_api/v1/article/query_list?user_id=3509296845313741",
+    priority: 15,
+  },
+  {
+    companySlug: "vivo",
+    slug: "vivo-juejin",
+    name: "vivo互联网技术（掘金）",
+    adapter: "juejin",
+    listUrl: "https://api.juejin.cn/content_api/v1/article/query_list?user_id=993614243303053",
+    priority: 50,
+  },
+  {
+    companySlug: "kuaishou",
+    slug: "kuaishou-juejin",
+    name: "快手技术（掘金）",
+    adapter: "juejin",
+    listUrl: "https://api.juejin.cn/content_api/v1/article/query_list?user_id=3736571181793721",
+    priority: 60,
+  },
+  {
+    companySlug: "netease-cloud-music",
+    slug: "netease-cloud-music-juejin",
+    name: "网易云音乐技术团队（掘金）",
+    adapter: "juejin",
+    listUrl: "https://api.juejin.cn/content_api/v1/article/query_list?user_id=4265760847567016",
+    priority: 70,
+  },
 ];
 
 export const DEFAULT_SOURCE_TIME_ZONE = "Asia/Shanghai";

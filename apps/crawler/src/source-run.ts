@@ -291,7 +291,7 @@ export const crawlSource = Effect.fnUntraced(function* (
             publishedAt: decision.publishedAt,
           };
         } else if (decision._tag === "Touch") {
-          yield* touchPost(db, decision);
+          yield* touchPost(commitEnv, decision);
           outcome = {
             kind: "unchanged",
             canonicalUrl: decision.canonicalUrl,

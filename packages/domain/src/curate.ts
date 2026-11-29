@@ -2,15 +2,25 @@ export const HIDDEN_NON_ARTICLE = "non-article";
 
 const SUFFIX_PATTERN = /^(.*?)\s*[｜|]\s*([^｜|]*)$/;
 
+const SUFFIX_DECORATION = /(技术团队|技术|团队|互联网|开发者|社区|博客|专栏|官方|研究院)/g;
+
+const SUFFIX_RESIDUE_TRIM = /[｜|·・—–\-~～!！?？:：。,，\s]/g;
+
 export function stripSiteSuffix(title: string, brands: readonly string[]): string {
   const match = SUFFIX_PATTERN.exec(title.trim());
   if (!match) return title;
 
   const [, head, tail] = match;
   const normalizedTail = tail.replace(/\s+/g, "");
-  const isSiteName = brands.some(
-    (brand) => brand.length > 0 && normalizedTail.includes(brand.replace(/\s+/g, "")),
-  );
+  const isSiteName = brands.some((brand) => {
+    const normalizedBrand = brand.replace(/\s+/g, "");
+    if (!normalizedBrand || !normalizedTail.includes(normalizedBrand)) return false;
+    const residue = normalizedTail
+      .replace(normalizedBrand, "")
+      .replace(SUFFIX_DECORATION, "")
+      .replace(SUFFIX_RESIDUE_TRIM, "");
+    return residue.length === 0;
+  });
   if (!isSiteName) return title;
 
   const stripped = head.trim();

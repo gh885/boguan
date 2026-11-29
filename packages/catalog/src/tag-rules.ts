@@ -123,6 +123,12 @@ export const TAG_RULES: readonly Rule[] = [
     order: 17,
     patterns: [/算法/i, /数据结构/i, /复杂度/i, /图计算/i, /向量检索/i],
   },
+  {
+    slug: "cloud",
+    name: "云计算",
+    order: 18,
+    patterns: [/云计算/i, /云原生/i, /\bcloud\b/i, /\bk8s\b/i, /kubernetes/i],
+  },
 ];
 
 const BODY_THRESHOLD = 3;

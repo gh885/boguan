@@ -1,7 +1,8 @@
 import { Effect } from "effect";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
+import { ruleTags } from "@boguan/catalog";
 import { HIDDEN_NON_ARTICLE, contentHash, isNonArticle } from "@boguan/domain";
-import { posts, upsertPostFts, type Db } from "@boguan/database/crawler";
+import { postTags, posts, tags, upsertPostFts, type Db } from "@boguan/database/crawler";
 import type { BodyStore } from "@boguan/body-store";
 import { DatabaseError, errorMessage } from "./errors";
 import type { NormalizedPost } from "./normalize";
@@ -140,9 +141,14 @@ export const commitPost = (
     catch: (cause) => new DatabaseError({ message: errorMessage(cause) }),
   });
 
-export const touchPost = (db: Db, decision: TouchDecision): Effect.Effect<void, DatabaseError> =>
+export const touchPost = (
+  env: CommitEnv,
+  decision: TouchDecision,
+): Effect.Effect<void, DatabaseError> =>
   Effect.try({
     try: () => {
+      const { db, bodies, resolver, unmapped } = env;
+      const postId = decision.existing.id;
       db.update(posts)
         .set({
           lastSeenAt: new Date().toISOString(),
@@ -150,8 +156,39 @@ export const touchPost = (db: Db, decision: TouchDecision): Effect.Effect<void, 
           readingMinutes: decision.existing.readingMinutes ?? decision.listLevel.readingMinutes,
           hasCode: decision.listLevel.hasCode ?? decision.existing.hasCode,
         })
-        .where(eq(posts.id, decision.existing.id))
+        .where(eq(posts.id, postId))
         .run();
+
+      const existingSlugs = db
+        .select({ slug: tags.slug })
+        .from(postTags)
+        .innerJoin(tags, eq(tags.id, postTags.tagId))
+        .where(and(eq(postTags.postId, postId), ne(postTags.origin, "manual")))
+        .all()
+        .map((row) => row.slug)
+        .sort();
+
+      const resolved = resolver.resolve(decision.listLevel.tags, unmapped);
+      const body = decision.listLevel.body || (bodies.read(postId) ?? "");
+      const finalTags =
+        resolved.length > 0
+          ? resolved
+          : ruleTags(decision.listLevel.title, decision.listLevel.summary, body).map((tag) => {
+              const row = db
+                .insert(tags)
+                .values({ slug: tag.slug, name: tag.name })
+                .onConflictDoUpdate({ target: tags.slug, set: { name: tag.name } })
+                .returning()
+                .get();
+              return { id: row.id, slug: row.slug, origin: "rule" as const };
+            });
+      const finalSlugs = finalTags.map((tag) => tag.slug).sort();
+      if (
+        finalSlugs.length !== existingSlugs.length ||
+        finalSlugs.some((slug, index) => slug !== existingSlugs[index])
+      ) {
+        writePostTags(db, postId, finalTags, { ...decision.listLevel, body });
+      }
     },
     catch: (cause) => new DatabaseError({ message: errorMessage(cause) }),
   });
