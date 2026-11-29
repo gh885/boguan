@@ -1,8 +1,8 @@
-import { dayInTimeZone, startOfDayInTimeZone } from "./parse";
+import { DEFAULT_TIME_ZONE, dayInTimeZone, startOfDayInTimeZone } from "./parse";
 
 export const EDITION_EPOCH = "2026-10-31";
 
-export const EDITION_TIME_ZONE = "Asia/Shanghai";
+export const EDITION_TIME_ZONE = DEFAULT_TIME_ZONE;
 
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 86_400_000;

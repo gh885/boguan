@@ -45,3 +45,20 @@ export const errorCategory = (cause: unknown, fallback: FailureCategory): Failur
   if (cause instanceof DiscoveryError) return cause.category as FailureCategory;
   return fallback;
 };
+
+export const dbFail = (cause: unknown) => new DatabaseError({ message: errorMessage(cause) });
+
+export const discoveryFail =
+  (source: string, url: string, fallback: FailureCategory = "parse") =>
+  (cause: unknown): DiscoveryError =>
+    new DiscoveryError({
+      source,
+      url,
+      message: errorMessage(cause),
+      category: errorCategory(cause, fallback),
+    });
+
+export const discoveryFromFetch =
+  (source: string, url: string) =>
+  (error: FetchError): DiscoveryError =>
+    new DiscoveryError({ source, url, message: error.message, category: error.category });

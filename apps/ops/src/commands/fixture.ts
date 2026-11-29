@@ -9,6 +9,7 @@ import {
   tags,
 } from "@boguan/database/ops";
 import { titleNorm } from "@boguan/domain";
+import { COMPANIES } from "@boguan/catalog";
 import { mkdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,21 +24,17 @@ mkdirSync(dirname(fixturePath), { recursive: true });
 const db = openDatabase(fixturePath);
 migrateDatabase(db);
 
-const meituan = db
-  .insert(companies)
-  .values({
-    slug: "meituan",
-    name: "美团",
-    nameEn: "Meituan",
-    homepage: "https://tech.meituan.com/",
-  })
-  .returning()
-  .get();
-const youzan = db
-  .insert(companies)
-  .values({ slug: "youzan", name: "有赞", nameEn: "Youzan", homepage: "https://tech.youzan.com/" })
-  .returning()
-  .get();
+const companyBySlug = (slug: string) => {
+  const entry = COMPANIES.find((company) => company.slug === slug);
+  if (!entry) throw new Error(`catalog 里没有公司 ${slug}`);
+  return db
+    .insert(companies)
+    .values({ slug: entry.slug, name: entry.name, nameEn: entry.nameEn, homepage: entry.homepage })
+    .returning()
+    .get();
+};
+const meituan = companyBySlug("meituan");
+const youzan = companyBySlug("youzan");
 
 const meituanSource = db
   .insert(sources)

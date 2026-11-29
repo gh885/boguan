@@ -27,6 +27,17 @@ export function stripSiteSuffix(title: string, brands: readonly string[]): strin
   return stripped.length > 0 ? stripped : title;
 }
 
+export function brandNamesOf(
+  name: string | null | undefined,
+  nameEn: string | null | undefined,
+): string[] {
+  return [name, nameEn].filter((brand): brand is string => !!brand);
+}
+
+export function isAutoHideReason(reason: string | null | undefined): boolean {
+  return reason == null || reason === HIDDEN_NON_ARTICLE;
+}
+
 export const NON_ARTICLE_TAG = "tech-activity";
 
 const EVENT_TITLE = /技术活动|沙龙|开放日|报名|meetup|马拉松|赛后回顾/i;

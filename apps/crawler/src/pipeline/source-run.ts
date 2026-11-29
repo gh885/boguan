@@ -1,31 +1,20 @@
 import { Effect } from "effect";
 import { and, desc, eq, isNotNull, ne } from "drizzle-orm";
-import {
-  companies,
-  crawlFailures,
-  crawlRuns,
-  posts,
-  sources,
-  type Db,
-} from "@boguan/database/crawler";
+import { crawlFailures, crawlRuns, posts, sources, type Db } from "@boguan/database/crawler";
+import { brandNamesOf } from "@boguan/domain";
 import { touchPost, commitPost, type CommitEnv, type CommitOutcome } from "../persist/commit";
 import { Bodies, CrawlDb, CrawlLog, HttpFetcher, type Deps } from "../core/context";
-import { DatabaseError, DiscoveryError, errorMessage, type FailureCategory } from "../core/errors";
+import { DatabaseError, DiscoveryError, dbFail, type FailureCategory } from "../core/errors";
+import { failureCategory, isForbidden } from "../net/fetch";
 import { normalizePost } from "../content/normalize";
 import { planDecision, type PlanEnv, type ProceedDecision } from "./plan";
 import { TagResolver } from "../persist/tags";
-import { adapterFor } from "../adapters";
+import { adapterForSource, companyOf, sourceLog } from "./shared";
+import { emptyReport } from "../core/model";
 import type { AdapterContext, SourceAdapter } from "../adapters/types";
 import type { CrawlOptions, Detail, KnownPost, SourceReport, SourceRow } from "../core/model";
 
 const WATERMARK_SLACK_MS = 6 * 60 * 60 * 1000;
-
-const dbFail = (cause: unknown) => new DatabaseError({ message: errorMessage(cause) });
-
-export const isForbidden = (message: string): boolean => /\bHTTP 403\b/.test(message);
-
-export const brandNames = (company: typeof companies.$inferSelect | undefined): string[] =>
-  [company?.name, company?.nameEn].filter((name): name is string => !!name);
 
 export const knownPosts = (db: Db): Map<string, KnownPost> => {
   const rows = db
@@ -68,20 +57,7 @@ export const crawlSource = Effect.fnUntraced(function* (
   const bodies = yield* Bodies;
   const log = yield* CrawlLog;
 
-  const base: SourceReport = {
-    slug: source.slug,
-    name: source.name,
-    status: "ok",
-    inserted: 0,
-    updated: 0,
-    unchanged: 0,
-    failed: 0,
-    skipped: 0,
-    rejected: 0,
-    requests: 0,
-    notModified: 0,
-    pages: 0,
-  };
+  const base: SourceReport = emptyReport(source);
 
   if (source.blockedAt && !options.force) {
     yield* log(`跳过 ${source.slug}：${source.blockedReason ?? "blocked"}（${source.blockedAt}）`);
@@ -101,7 +77,7 @@ export const crawlSource = Effect.fnUntraced(function* (
   const startedAt = Date.now();
   const ctx: AdapterContext = {
     fetcher,
-    log: (message) => log(`  [${source.slug}] ${message}`),
+    log: sourceLog(log, source.slug),
     source: { slug: source.slug, name: source.name, listUrl: source.listUrl },
   };
 
@@ -208,27 +184,15 @@ export const crawlSource = Effect.fnUntraced(function* (
     });
 
   const guarded = Effect.gen(function* () {
-    const resolved = yield* Effect.try({
-      try: () => adapterFor(source.adapter),
-      catch: (cause) =>
-        new DiscoveryError({
-          source: source.slug,
-          url: source.listUrl,
-          message: errorMessage(cause),
-          category: "config",
-        }),
-    });
+    const resolved = yield* adapterForSource(source);
     adapter = resolved;
     const urlOnlyList = resolved.capabilities.list === "sitemap";
     pageLimit =
       options.mode === "incremental" && urlOnlyList ? Number.POSITIVE_INFINITY : options.maxPages;
 
     const known = yield* Effect.try({ try: () => knownPosts(db), catch: dbFail });
-    const brands = yield* Effect.try({
-      try: () =>
-        brandNames(db.select().from(companies).where(eq(companies.id, source.companyId)).get()),
-      catch: dbFail,
-    });
+    const company = yield* companyOf(db, source);
+    const brands = brandNamesOf(company?.name, company?.nameEn);
 
     const env: PlanEnv = {
       facts: {
@@ -325,7 +289,7 @@ export const crawlSource = Effect.fnUntraced(function* (
 
   if (attempt !== null) {
     error = attempt.message;
-    if (error.startsWith("robots:")) denied = true;
+    if (failureCategory(error) === "robots") denied = true;
     if (isForbidden(error)) forbidden = wasForbiddenLastRun(db, source.id, run.id);
     if (attempt instanceof DiscoveryError) {
       yield* recordFailure(

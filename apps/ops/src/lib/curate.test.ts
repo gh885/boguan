@@ -1,43 +1,19 @@
-import {
-  type Db,
-  companies,
-  migrationsFolder,
-  posts,
-  sources,
-  tags,
-  postTags,
-} from "@boguan/database/ops";
+import { postTags, posts, tags, type Db } from "@boguan/database/ops";
+import { freshDb } from "@boguan/database/testing";
 import { HIDDEN_NON_ARTICLE } from "@boguan/domain";
-import Database from "better-sqlite3";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
-import * as schema from "@boguan/database/ops";
 import { curate } from "./curate";
+import { seedDewuSource } from "../testing";
 
-function freshDb(): Db {
-  const raw = new Database(":memory:");
-  raw.pragma("foreign_keys = ON");
-  const db = drizzle(raw, { schema });
-  migrate(db, { migrationsFolder });
+interface CurateDb {
+  db: Db;
+  rows: { id: number }[];
+}
 
-  const company = db
-    .insert(companies)
-    .values({ slug: "dewu", name: "得物", nameEn: "Dewu" })
-    .returning()
-    .get();
-  const source = db
-    .insert(sources)
-    .values({
-      companyId: company.id,
-      slug: "dewu-tech",
-      name: "得物技术团队",
-      adapter: "dewu",
-      listUrl: "https://tech.dewu.com/",
-    })
-    .returning()
-    .get();
+function seededCurateDb(): CurateDb {
+  const db = freshDb();
+  const { company, source } = seedDewuSource(db);
 
   const rows = [
     { title: "得物直播低延迟探索 ｜ 得物技术", summary: "摘要一", hash: "stale" },
@@ -61,12 +37,12 @@ function freshDb(): Db {
       .get(),
   );
 
-  return { db, rows } as unknown as Db;
+  return { db, rows };
 }
 
 describe("db:curate", () => {
   it("只动命中的行：剥站点后缀、保留真副标题、下架活动页", () => {
-    const { db, rows } = freshDb() as unknown as { db: Db; rows: { id: number }[] };
+    const { db, rows } = seededCurateDb();
 
     const report = curate(db);
     expect(report.retitled).toBe(1);
@@ -85,7 +61,7 @@ describe("db:curate", () => {
   });
 
   it("幂等：再跑一次什么都不改", () => {
-    const { db } = freshDb() as unknown as { db: Db };
+    const { db } = seededCurateDb();
     curate(db);
     const report = curate(db);
     expect(report).toEqual({
@@ -99,7 +75,7 @@ describe("db:curate", () => {
   });
 
   it("team-introduction 标签要配合标题，不误伤管理实践文章", () => {
-    const { db, rows } = freshDb() as unknown as { db: Db; rows: { id: number }[] };
+    const { db, rows } = seededCurateDb();
     const tag = db
       .insert(tags)
       .values({ slug: "team-introduction", name: "团队介绍" })

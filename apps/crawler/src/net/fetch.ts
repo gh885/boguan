@@ -3,9 +3,7 @@ import { type Db, httpCache } from "@boguan/database/crawler";
 import { originOf, sameSite } from "@boguan/domain";
 import { eq } from "drizzle-orm";
 import { FetchError, errorMessage, type FailureCategory } from "../core/errors";
-import { RobotsCache } from "./robots";
-
-export const USER_AGENT = "boguan/0.1 (+https://boguan.org.cn; aggregator; honors robots.txt)";
+import { RobotsCache, USER_AGENT } from "./robots";
 
 export interface FetchOptions {
   minIntervalMs?: number;
@@ -41,12 +39,6 @@ const DEFAULT_INTERVAL_MS = 1000;
 
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024;
 
-export function requirePageText(response: FetchedPage, what: string): string | null {
-  if (response.notModified) return null;
-  if (!response.text) throw new Error(response.error ?? `${what}为空`);
-  return response.text;
-}
-
 export function failureCategory(message: string): FailureCategory {
   if (message.startsWith("robots:")) return "robots";
   if (message.startsWith("重定向离开来源站点")) return "scope";
@@ -54,6 +46,8 @@ export function failureCategory(message: string): FailureCategory {
   if (message.includes("超过上限")) return "http";
   return "network";
 }
+
+export const isForbidden = (message: string): boolean => /\bHTTP 403\b/.test(message);
 
 export const fetchPage = (
   fetcher: PoliteFetcher,

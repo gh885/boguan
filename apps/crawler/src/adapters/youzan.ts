@@ -1,8 +1,8 @@
 import { Effect } from "effect";
-import { hasCodeInHtml } from "@boguan/domain";
+import { collapseWhitespace, hasCodeInHtml } from "@boguan/domain";
 import type { CheerioAPI } from "cheerio";
 import { fetchDetailContent } from "./detail";
-import { DiscoveryError } from "../core/errors";
+import { DiscoveryError, discoveryFromFetch } from "../core/errors";
 import { firstTextNode } from "../content/text";
 import { fetchPageText } from "../net/fetch";
 import { parseSitemapUrls } from "../net/sitemap";
@@ -39,15 +39,7 @@ const sitemapUrls = Effect.fnUntraced(function* (
   if (cache?.source === source) return cache.urls;
 
   const xml = yield* fetchPageText(ctx.fetcher, source, `站点地图（${source}）`).pipe(
-    Effect.mapError(
-      (error) =>
-        new DiscoveryError({
-          source: ctx.source.slug,
-          url: source,
-          message: error.message,
-          category: error.category,
-        }),
-    ),
+    Effect.mapError(discoveryFromFetch(ctx.source.slug, source)),
   );
   if (xml === null) return [];
 
@@ -71,7 +63,7 @@ function tagNameMap($: CheerioAPI): Map<string, string> {
   $('a[href*="/tag/"]').each((_, element) => {
     const href = $(element).attr("href") ?? "";
     const slug = href.match(/\/tag\/([^/?#]+)/)?.[1];
-    const name = $(element).text().replace(/\s+/g, " ").trim();
+    const name = collapseWhitespace($(element).text());
     if (!slug || !name) return;
     map.set(slug, name);
   });

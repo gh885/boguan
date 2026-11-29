@@ -1,10 +1,6 @@
-import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { describe, expect, it } from "bun:test";
 import { checkFts, deletePostFts, upsertPostFts } from "./maintenance/fts";
-import { migrationsFolder } from "./migrate";
 import {
   latestPosts,
   editionSummaries,
@@ -15,18 +11,10 @@ import {
 } from "./queries/posts";
 import { searchPosts } from "./queries/search";
 import { companies, crawlJobs, posts, sources, tagAliases, tags } from "./schema";
+import { freshDb } from "./testing";
 import type { Db } from "./connection";
 import { segment, toMatchQuery } from "@boguan/search";
-import { dayInTimeZone, editionRange } from "@boguan/domain";
-import * as schema from "./schema";
-
-function freshDb(): Db {
-  const raw = new Database(":memory:");
-  raw.pragma("foreign_keys = ON");
-  const db = drizzle(raw, { schema });
-  migrate(db, { migrationsFolder });
-  return db;
-}
+import { dayInTimeZone, editionRange, titleNorm } from "@boguan/domain";
 
 let seq = 0;
 
@@ -68,7 +56,7 @@ function seed(db: Db, options: SeedOptions = {}) {
       companyId: company.id,
       canonicalUrl: `https://tech.meituan.com/post-${seq}.html`,
       title: options.title ?? "多级缓存架构实践",
-      titleNorm: (options.title ?? "多级缓存架构实践").replace(/[^\p{L}\p{N}]+/gu, ""),
+      titleNorm: titleNorm(options.title ?? "多级缓存架构实践"),
       summary: options.summary ?? "从本地缓存到分布式缓存的分层设计与一致性处理。",
       publishedAt:
         options.publishedAt === undefined ? "2024-03-01T02:00:00.000Z" : options.publishedAt,

@@ -4,6 +4,7 @@ import {
   attachPostTags,
   CARD_COLUMNS,
   filterSql,
+  page,
   VISIBLE,
   type ListFilters,
   type PostCard,
@@ -32,8 +33,7 @@ const HIT_COLUMNS = `${CARD_COLUMNS},
        bm25(posts_fts, 5.0, 1.0) as score`;
 
 export function searchPosts(db: Db, options: SearchOptions): SearchResult {
-  const limit = Math.max(1, Math.min(options.limit ?? 20, 100));
-  const offset = Math.max(0, options.offset ?? 0);
+  const { limit, offset } = page(options);
   const query = toMatchQuery(options.q.slice(0, MAX_QUERY_CHARS));
 
   if (!query) return { total: 0, hits: [], normalizedQuery: "" };

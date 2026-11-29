@@ -1,55 +1,39 @@
 import { Effect } from "effect";
-import { eq } from "drizzle-orm";
-import { companies, openDatabase, sources } from "@boguan/database/crawler";
-import { adapterFor } from "../adapters";
-import type { AdapterContext } from "../adapters/types";
-import { DatabaseError, DiscoveryError, errorMessage } from "../core/errors";
+import { openDatabase } from "@boguan/database/crawler";
+import { brandNamesOf } from "@boguan/domain";
+import { DatabaseError, DiscoveryError, dbFail } from "../core/errors";
 import { PoliteFetcher } from "../net/fetch";
 import { normalizePost } from "../content/normalize";
-import { brandNames } from "./source-run";
+import {
+  adapterForSource,
+  companyOf,
+  consoleLog,
+  effectLog,
+  selectEnabledSources,
+  sourceLog,
+} from "./shared";
+import type { AdapterContext } from "../adapters/types";
 import type { Detail } from "../core/model";
-
-const dbFail = (cause: unknown) => new DatabaseError({ message: errorMessage(cause) });
 
 export const inspect = Effect.fnUntraced(function* (
   options: { only?: string; page?: number; log?: (message: string) => void } = {},
 ): Effect.fn.Return<void, DiscoveryError | DatabaseError> {
-  const log = options.log ?? ((message: string) => console.log(message));
+  const log = options.log ?? consoleLog;
+  const logFn = effectLog(log);
   const db = yield* Effect.try({ try: () => openDatabase(), catch: dbFail });
   const fetcher = new PoliteFetcher(db);
 
-  const selected = yield* Effect.try({
-    try: () =>
-      db
-        .select()
-        .from(sources)
-        .where(eq(sources.enabled, true))
-        .all()
-        .filter((source) => !options.only || source.slug === options.only),
-    catch: dbFail,
-  });
+  const selected = yield* selectEnabledSources(db, options.only);
 
   for (const source of selected) {
-    const adapter = yield* Effect.try({
-      try: () => adapterFor(source.adapter),
-      catch: (cause) =>
-        new DiscoveryError({
-          source: source.slug,
-          url: source.listUrl,
-          message: errorMessage(cause),
-          category: "config",
-        }),
-    });
+    const adapter = yield* adapterForSource(source);
     const ctx: AdapterContext = {
       fetcher,
-      log: (message) => Effect.sync(() => log(`  [${source.slug}] ${message}`)),
+      log: sourceLog(logFn, source.slug),
       source: { slug: source.slug, name: source.name, listUrl: source.listUrl },
     };
     const page = options.page ?? 1;
-    const company = yield* Effect.try({
-      try: () => db.select().from(companies).where(eq(companies.id, source.companyId)).get(),
-      catch: dbFail,
-    });
+    const company = yield* companyOf(db, source);
     log(`\n== ${company?.name ?? "?"} / ${source.name}（adapter=${source.adapter}）`);
     const robotsNote = yield* Effect.tryPromise({
       try: () => fetcher.robotsNote(source.listUrl),
@@ -88,7 +72,7 @@ export const inspect = Effect.fnUntraced(function* (
         detail,
         timezone: source.timezone,
         base: source.listUrl,
-        brands: brandNames(company),
+        brands: brandNamesOf(company?.name, company?.nameEn),
       });
       if (verdict._tag === "Rejected") {
         log(`   ✗ 归一失败：${item.url}`);

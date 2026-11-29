@@ -1,6 +1,8 @@
 import robotsParser from "robots-parser";
 
-const UA_PRODUCT = "boguan";
+export const USER_AGENT = "boguan/0.1 (+https://boguan.org.cn; aggregator; honors robots.txt)";
+
+const UA_PRODUCT = USER_AGENT.split("/")[0]!;
 const TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface RobotsRules {

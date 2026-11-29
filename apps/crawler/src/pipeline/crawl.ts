@@ -1,28 +1,23 @@
 import { Effect, Layer } from "effect";
 import { eq } from "drizzle-orm";
-import { crawlJobs, dedupe, openDatabase, sources } from "@boguan/database/crawler";
+import { crawlJobs, dedupe, openDatabase } from "@boguan/database/crawler";
 import { openBodyStore } from "@boguan/body-store";
 import { Bodies, CrawlDb, CrawlLog, HttpFetcher, type Deps, type LogFn } from "../core/context";
-import { DatabaseError, NoSourcesError, errorMessage } from "../core/errors";
+import { DatabaseError, NoSourcesError, dbFail } from "../core/errors";
 import { PoliteFetcher } from "../net/fetch";
 import { crawlSource } from "./source-run";
-import type { CrawlOptions, CrawlReport, SourceReport, SourceRow } from "../core/model";
-
-const dbFail = (cause: unknown) => new DatabaseError({ message: errorMessage(cause) });
+import { consoleLog, effectLog, selectEnabledSources } from "./shared";
+import {
+  emptyReport,
+  type CrawlOptions,
+  type CrawlReport,
+  type SourceReport,
+  type SourceRow,
+} from "../core/model";
 
 const failedReport = (source: SourceRow, note: string): SourceReport => ({
-  slug: source.slug,
-  name: source.name,
+  ...emptyReport(source),
   status: "failed",
-  inserted: 0,
-  updated: 0,
-  unchanged: 0,
-  failed: 0,
-  skipped: 0,
-  rejected: 0,
-  requests: 0,
-  notModified: 0,
-  pages: 0,
   note,
 });
 
@@ -32,16 +27,7 @@ const crawlPlan = Effect.fnUntraced(function* (
   const db = yield* CrawlDb;
   const log = yield* CrawlLog;
 
-  const selected = yield* Effect.try({
-    try: () =>
-      db
-        .select()
-        .from(sources)
-        .where(eq(sources.enabled, true))
-        .all()
-        .filter((source) => !options.only || source.slug === options.only),
-    catch: dbFail,
-  });
+  const selected = yield* selectEnabledSources(db, options.only);
 
   if (selected.length === 0) {
     return yield* new NoSourcesError({
@@ -127,8 +113,8 @@ export const crawl = (
   options: CrawlOptions,
 ): Effect.Effect<CrawlReport, NoSourcesError | DatabaseError> =>
   Effect.gen(function* () {
-    const log = options.log ?? ((message: string) => console.log(message));
-    const logFn: LogFn = (message) => Effect.sync(() => log(message));
+    const log = options.log ?? consoleLog;
+    const logFn: LogFn = effectLog(log);
     const db = yield* Effect.try({ try: () => openDatabase(), catch: dbFail });
     const bodies = yield* Effect.sync(() => openBodyStore());
     const fetcher = new PoliteFetcher(db);

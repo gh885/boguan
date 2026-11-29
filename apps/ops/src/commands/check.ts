@@ -1,6 +1,8 @@
 import {
   checkFts,
+  countPosts,
   deletePostFts,
+  postIds,
   upsertPostFts,
   openDatabase,
   posts,
@@ -40,23 +42,17 @@ if (fix) {
 }
 
 const bodyIds = new Set(bodies.ids());
-const postIds = new Set(
-  (db.$client.prepare("select id from posts").all() as { id: number }[]).map((row) => row.id),
-);
-const orphanBodies = [...bodyIds].filter((id) => !postIds.has(id));
+const knownPostIds = new Set(postIds(db));
+const orphanBodies = [...bodyIds].filter((id) => !knownPostIds.has(id));
 if (orphanBodies.length > 0) {
   if (prune) {
-    const removed = bodies.prune(postIds);
+    const removed = bodies.prune(knownPostIds);
     console.log(`已删除孤正文文件 ${removed} 个`);
   } else {
     issues.push(`有 ${orphanBodies.length} 个孤正文文件（用 --prune 清理）`);
   }
 }
-const visible = (
-  db.$client
-    .prepare("select count(*) as n from posts where is_visible = 1 and duplicate_of_id is null")
-    .get() as { n: number }
-).n;
+const visible = countPosts(db);
 console.log(
   `正文文件 ${bodyIds.size} 个 / 可展示帖子 ${visible} 条（差额来自正文抓取失败，下一轮会补）`,
 );

@@ -2,7 +2,6 @@ import { and, eq, ne } from "drizzle-orm";
 import { ruleTags } from "@boguan/catalog";
 import { normalizeRawTag, slugify } from "@boguan/domain";
 import { tagAliases, tags, postTags, type Db } from "@boguan/database/crawler";
-import type { NormalizedPost } from "../content/normalize";
 import type { TagRef } from "../core/model";
 
 interface TagRecord {
@@ -101,25 +100,26 @@ export class TagResolver {
   }
 }
 
-export function writePostTags(
+export function withRuleFallback(
   db: Db,
-  postId: number,
   resolved: ResolvedTag[],
-  normalized: NormalizedPost,
-): void {
-  const final: ResolvedTag[] =
-    resolved.length > 0
-      ? resolved
-      : ruleTags(normalized.title, normalized.summary, normalized.body).map((tag) => {
-          const row = db
-            .insert(tags)
-            .values({ slug: tag.slug, name: tag.name })
-            .onConflictDoUpdate({ target: tags.slug, set: { name: tag.name } })
-            .returning()
-            .get();
-          return { id: row.id, slug: row.slug, origin: "rule" as const };
-        });
+  title: string,
+  summary: string,
+  body: string,
+): ResolvedTag[] {
+  if (resolved.length > 0) return resolved;
+  return ruleTags(title, summary, body).map((tag) => {
+    const row = db
+      .insert(tags)
+      .values({ slug: tag.slug, name: tag.name })
+      .onConflictDoUpdate({ target: tags.slug, set: { name: tag.name } })
+      .returning()
+      .get();
+    return { id: row.id, slug: row.slug, origin: "rule" as const };
+  });
+}
 
+export function writePostTags(db: Db, postId: number, final: ResolvedTag[]): void {
   db.delete(postTags)
     .where(and(eq(postTags.postId, postId), ne(postTags.origin, "manual")))
     .run();

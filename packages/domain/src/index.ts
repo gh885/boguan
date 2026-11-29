@@ -10,7 +10,14 @@ export {
   titleNorm,
 } from "./identity";
 
-export { HIDDEN_NON_ARTICLE, isNonArticle, NON_ARTICLE_TAG, stripSiteSuffix } from "./text/curate";
+export {
+  HIDDEN_NON_ARTICLE,
+  isAutoHideReason,
+  isNonArticle,
+  brandNamesOf,
+  NON_ARTICLE_TAG,
+  stripSiteSuffix,
+} from "./text/curate";
 
 export {
   dayInTimeZone,
@@ -31,6 +38,7 @@ export {
 
 export {
   SUMMARY_MAX,
+  cleanText,
   collapseWhitespace,
   decodeEntities,
   stripHtml,
