@@ -1,5 +1,6 @@
 import {
   dedupe,
+  postTags,
   upsertPostFts,
   type Db,
   companies,
@@ -7,12 +8,17 @@ import {
   sources,
   tags,
 } from "@boguan/database/crawler";
+import { openBodyStore } from "@boguan/body-store";
 import { contentHash } from "@boguan/domain";
+import { Effect } from "effect";
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { describe, expect, it } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as schema from "@boguan/database/ops";
 import { migrationsFolder } from "@boguan/database/ops";
 import { isPostUrl } from "./adapters/youzan";
@@ -26,6 +32,7 @@ import { requirePageText, type FetchedPage } from "./fetch";
 import { TagResolver } from "./tags";
 import { parseSitemapUrls } from "./sitemap";
 import { normalizePost } from "./normalize";
+import { touchPost, type CommitEnv } from "./commit";
 import { ruleTags } from "@boguan/catalog";
 
 function freshDb(): Db {
@@ -280,6 +287,108 @@ describe("TagResolver", () => {
 });
 
 const noop = () => {};
+
+function touchDecision(db: Db, postId: number, listTags: { raw: string; name?: string }[]) {
+  const row = db.select().from(posts).where(eq(posts.id, postId)).get();
+  if (!row) throw new Error("post 不存在");
+  const listLevel = normalizePost({
+    item: {
+      url: row.canonicalUrl,
+      title: row.title,
+      summary: row.summary,
+      publishedAtRaw: row.publishedAtRaw ?? undefined,
+      tags: listTags,
+    },
+    timezone: TIMEZONE,
+    base: "https://api.juejin.cn/content_api/v1/article/query_list",
+  });
+  if (listLevel._tag !== "Accepted") throw new Error("listLevel 归一失败");
+  return {
+    canonicalUrl: row.canonicalUrl,
+    existing: {
+      id: row.id,
+      title: row.title,
+      summary: row.summary,
+      publishedAt: row.publishedAt,
+      publishedYear: row.publishedYear,
+      readingMinutes: row.readingMinutes,
+      hasCode: row.hasCode,
+      contentHash: row.contentHash,
+      hiddenReason: row.hiddenReason,
+    },
+    listLevel: listLevel.post,
+  };
+}
+
+const postTagSlugs = (db: Db, postId: number): string[] =>
+  db
+    .select({ slug: tags.slug })
+    .from(postTags)
+    .innerJoin(tags, eq(tags.id, postTags.tagId))
+    .where(eq(postTags.postId, postId))
+    .all()
+    .map((row) => row.slug)
+    .sort();
+
+describe("touchPost 重算标签", () => {
+  it("映射表变化后按列表标签重写，再跑一次不再变化", async () => {
+    const db = freshDb();
+    const backend = db.insert(tags).values({ slug: "backend", name: "后端" }).returning().get();
+    const cloud = db.insert(tags).values({ slug: "cloud", name: "云计算" }).returning().get();
+    const postId = seedPost(db, {
+      company: "bytedance",
+      source: "juejin",
+      priority: 40,
+      title: "云原生架构实践",
+      publishedAt: "2025-07-21T02:09:20.000Z",
+    });
+    db.insert(postTags).values({ postId, tagId: backend.id, origin: "source" }).run();
+
+    const bodies = openBodyStore(mkdtempSync(join(tmpdir(), "boguan-bodies-")));
+    const env: CommitEnv = { db, bodies, resolver: new TagResolver(db), unmapped: new Set() };
+    const decision = {
+      ...touchDecision(db, postId, [{ raw: "云计算", name: "云计算" }]),
+      _tag: "Touch" as const,
+    };
+
+    await Effect.runPromise(touchPost(env, decision));
+    expect(postTagSlugs(db, postId)).toEqual(["cloud"]);
+
+    const rowsAfterFirst = db.select().from(postTags).where(eq(postTags.postId, postId)).all();
+    await Effect.runPromise(touchPost(env, decision));
+    expect(postTagSlugs(db, postId)).toEqual(["cloud"]);
+    expect(db.select().from(postTags).where(eq(postTags.postId, postId)).all()).toEqual(
+      rowsAfterFirst,
+    );
+    expect(cloud.id).toBeGreaterThan(0);
+  });
+
+  it("列表标签全未映射时落到关键词兜底，且结果稳定不抖动", async () => {
+    const db = freshDb();
+    const postId = seedPost(db, {
+      company: "bytedance",
+      source: "juejin",
+      priority: 40,
+      title: "多级缓存架构实践",
+      publishedAt: "2025-07-21T02:09:20.000Z",
+    });
+
+    const bodies = openBodyStore(mkdtempSync(join(tmpdir(), "boguan-bodies-")));
+    const env: CommitEnv = { db, bodies, resolver: new TagResolver(db), unmapped: new Set() };
+    const decision = {
+      ...touchDecision(db, postId, [{ raw: "内部拼音别名" }]),
+      _tag: "Touch" as const,
+    };
+
+    await Effect.runPromise(touchPost(env, decision));
+    const first = postTagSlugs(db, postId);
+    expect(first.length).toBeGreaterThan(0);
+    expect(env.unmapped.has("内部拼音别名")).toBe(true);
+
+    await Effect.runPromise(touchPost(env, decision));
+    expect(postTagSlugs(db, postId)).toEqual(first);
+  });
+});
 
 describe("掘金列表接口", () => {
   const payload = {
