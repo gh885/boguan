@@ -5,6 +5,7 @@ import fcntl
 import importlib.util
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -308,7 +309,7 @@ class OpsTests(unittest.TestCase):
             'alibabacloud_credentials.models': SimpleNamespace(Config=model),
             'alibabacloud_tea_openapi.models': SimpleNamespace(Config=model),
         }
-        environment = dict(self.env, BOGUAN_CMS_GROUP_ID='247878023',
+        environment = dict(self.env, BOGUAN_CMS_GROUP_ID='100000001',
                            BOGUAN_CMS_REGION='cn-beijing', BOGUAN_RAM_ROLE='boguan-ops')
         with mock.patch.dict(os.environ, environment, clear=True), \
                 mock.patch.dict(notify.sys.modules, modules):
@@ -320,7 +321,7 @@ class OpsTests(unittest.TestCase):
             notify.publish_cloudmonitor('boguan-health.service', 'test message')
             request, runtime = send.call_args.args
             self.assertEqual(request.event_info[0].event_name, 'BoguanTaskFailed')
-            self.assertEqual(request.event_info[0].group_id, '247878023')
+            self.assertEqual(request.event_info[0].group_id, '100000001')
             self.assertFalse(runtime.autoretry)
             config = credentials.call_args.args[0]
             self.assertTrue(config.enable_imds_v2)
@@ -582,6 +583,52 @@ class PruneTests(unittest.TestCase):
             self.add_release(name)
         remaining = self.run_prune("d", "c")
         self.assertEqual(remaining, {"b", "c", "d"})
+
+
+class RepositoryHygieneTests(unittest.TestCase):
+    """公开仓库不得包含凭证与真实主机标识；历史提交不在此测试范围内。"""
+
+    PATTERNS = (
+        (r"BEGIN (?:RSA|OPENSSH|EC|DSA) " + "PRIVATE" + " KEY", "私钥块"),
+        (r"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])", "AWS 访问密钥"),
+        (r"LTAI[0-9A-Za-z]{10,}", "阿里云访问密钥"),
+        (r"\bgh[pousr]_[A-Za-z0-9]{30,}\b", "GitHub 令牌"),
+        (r"\bxox[baprs]-[A-Za-z0-9-]{10,}", "Slack 令牌"),
+        (r"(?<![A-Za-z0-9])sk-[A-Za-z0-9]{32,}", "API 密钥"),
+        (r"(?<![A-Za-z0-9])iZ[0-9A-Za-z]{14,}Z(?![A-Za-z0-9])", "ECS 实例 ID"),
+        (r"password\s*[:=]\s*['\"]?[^\s'\"]{8,}", "明文密码"),
+    )
+    ALLOWED_IPV4 = {"127.0.0.1", "100.100.100.200", "255.255.255.255"}
+    DOC_IPV4 = ("192.0.2.", "198.51.100.", "203.0.113.")
+    SKIP = {"deploy/ops/test_ops.py", "bun.lock", "package-lock.json", "pnpm-lock.yaml"}
+    BINARY = (".png", ".jpg", ".jpeg", ".ico", ".webp", ".gz", ".db")
+
+    def test_tracked_files_have_no_secrets_or_public_hosts(self):
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True
+        )
+        if top.returncode != 0:
+            self.skipTest("不在 git 工作区")
+        root = Path(top.stdout.strip())
+        listing = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True)
+        problems = []
+        for raw in listing.stdout.split(b"\0"):
+            name = raw.decode()
+            if not name or name in self.SKIP or name.endswith(self.BINARY):
+                continue
+            try:
+                text = (root / name).read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            for pattern, label in self.PATTERNS:
+                for match in re.finditer(pattern, text):
+                    problems.append(f"{name}: {label} {match.group(0)[:14]}")
+            for match in re.finditer(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", text):
+                address = match.group(0)
+                if address in self.ALLOWED_IPV4 or address.startswith(self.DOC_IPV4):
+                    continue
+                problems.append(f"{name}: 公网 IP {address}")
+        self.assertEqual(problems, [], "公开仓库不得包含凭证与主机标识：" + "; ".join(problems[:5]))
 
 
 if __name__ == "__main__":
