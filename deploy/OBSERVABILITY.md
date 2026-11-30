@@ -52,6 +52,14 @@
 
 判读：与任一 Web 重启时刻（`restart_web` 写入 `.ops/publish-times`，或 `systemctl show boguan-web -p ExecMainStartTimestamp`，回退到 `dist/REVISION` 的 mtime）相差 20 分钟以内的 5xx 记为发布噪声；窗口外 24 h 累计 ≥ 5 条必须排查。`watchdog.py` 按此规则分组，不再要求人工复算。
 
+**告警只对上升沿触发。** 24 h 累计是状态量，按小时重复推送只会把人训练成忽略告警。当前规则：
+
+- 最近 1 小时新增窗口外 5xx ≥ 5 条 → 立即告警（新故障）
+- 24 h 累计首次 ≥ 5 条 → 告警一次；之后持续存在不再重复，写入 `.ops/5xx-alerted`
+- 累计回落 < 5 条 → 自动清除标记，下次越线再报
+
+同一单元 6 小时内只向云监控发送一次事件（`notify.py` 节流），但去抖由上述状态机承担，节流只是兜底。
+
 以 systemd 的启动时刻作为锚点，人工 `systemctl restart` 与 `bootstrap.sh` 的重启也能自动归入窗口，不必依赖调用方记得写 `publish-times`。2026-11-30 21:41 的 bootstrap 重启曾因此被算作窗口外 5xx。
 
 `publish-times` 保留 24 小时内的重启时刻（上限 200 条），按时间窗而非条数裁剪：按条数裁剪会在重启密集的故障期丢掉最早的锚点，把同一次事故的 5xx 误分成两段。

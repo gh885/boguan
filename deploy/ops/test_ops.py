@@ -550,7 +550,7 @@ class WatchdogTests(unittest.TestCase):
         self.write_log(5, -3600)
         result = self.run_watchdog()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("发布窗口外 5xx 5 条", result.stderr)
+        self.assertIn("窗口外 5xx 5 条", result.stderr)
 
     def test_5xx_inside_publish_window_is_tolerated(self):
         os.utime(self.app / "dist/REVISION", (time.time(), time.time()))
@@ -588,7 +588,47 @@ class WatchdogTests(unittest.TestCase):
         self.write_log_at(moment + 30, 6)
         result = self.run_watchdog(extra=self.fake_systemctl(moment - 7200))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("发布窗口外 5xx 6 条", result.stderr)
+        self.assertIn("窗口外 5xx 6 条", result.stderr)
+
+    def prepare_hist(self):
+        moment = int(time.time() - 30 * 3600)
+        os.utime(self.app / "dist/REVISION", (moment, moment))
+        return int(time.time() - 40 * 3600)
+
+    def test_repeated_historical_5xx_alerts_only_once(self):
+        stale = self.prepare_hist()
+        self.write_log_at(int(time.time() - 18 * 3600), 6)
+        first = self.run_watchdog(extra=self.fake_systemctl(stale))
+        self.assertNotEqual(first.returncode, 0)
+        self.assertIn("发布窗口外 5xx 6 条", first.stderr)
+        second = self.run_watchdog(extra=self.fake_systemctl(stale))
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertTrue((self.app / ".ops/5xx-alerted").exists())
+
+    def test_resolved_5xx_clears_the_hold_down(self):
+        stale = self.prepare_hist()
+        self.write_log_at(int(time.time() - 18 * 3600), 6)
+        self.run_watchdog(extra=self.fake_systemctl(stale))
+        self.assertTrue((self.app / ".ops/5xx-alerted").exists())
+        self.log.write_text("")
+        result = self.run_watchdog(extra=self.fake_systemctl(stale))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.app / ".ops/5xx-alerted").exists())
+
+    def test_fresh_burst_alerts_even_while_hold_down_exists(self):
+        stale = self.prepare_hist()
+        self.write_log_at(int(time.time() - 18 * 3600), 6)
+        self.run_watchdog(extra=self.fake_systemctl(stale))
+        self.assertTrue((self.app / ".ops/5xx-alerted").exists())
+        stamps = [int(time.time() - 18 * 3600)] * 6 + [int(time.time() - 60)] * 6
+        lines = [
+            json.dumps({"ts": stamp, "status": 502, "request": {"uri": "/"}})
+            for stamp in stamps
+        ]
+        self.log.write_text(chr(10).join(lines) + chr(10))
+        result = self.run_watchdog(extra=self.fake_systemctl(stale))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("最近 1 小时窗口外 5xx", result.stderr)
 
     def test_earlier_publish_moment_covers_its_5xx(self):
         os.utime(self.app / "dist/REVISION", (time.time(), time.time()))

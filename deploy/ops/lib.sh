@@ -71,9 +71,14 @@ record_restart() {
 }
 
 lock_deploy() {
+  local wait=${1:-0}
   mkdir -p "$APP/.ops"
   exec 9>"$APP/.ops/deploy.lock"
-  flock -n 9 || { log '已有发布或探活正在执行，请稍后重试'; return 1; }
+  if (( wait > 0 )); then
+    flock -w "$wait" 9 || { log "等待发布锁 ${wait}s 超时，本次不执行"; return 1; }
+  else
+    flock -n 9 || { log '已有发布或探活正在执行，请稍后重试'; return 1; }
+  fi
 }
 
 verify_database() {
