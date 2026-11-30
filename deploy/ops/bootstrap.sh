@@ -42,6 +42,24 @@ sudo -n /usr/sbin/usermod -aG caddy xun
 cd "$APP"
 mkdir -p releases .ops
 chmod 700 .ops
+
+# 数据库与正文只对 Web 只读开放；同机其它账号不得读取语料。默认 ACL 让新 WAL 保持 0640。
+DATA="$APP/data"
+mkdir -p "$DATA"
+chmod 700 "$DATA/bodies" 2>/dev/null || true
+if command -v setfacl >/dev/null 2>&1; then
+  sudo chgrp boguan-web "$DATA"
+  sudo chmod 2750 "$DATA"
+  sudo setfacl -m g:boguan-web:r-x -m d:u::rw- -m d:g::r-- -m d:m::r-- \
+    -m d:o::--- -m d:g:boguan-web:r-- "$DATA"
+  for file in "$DATA"/boguan.db*; do
+    [[ -e $file ]] || continue
+    sudo chgrp boguan-web "$file"
+    sudo chmod 0640 "$file"
+  done
+else
+  echo '跳过数据库权限收紧：未安装 acl（apt install acl）'
+fi
 if [[ ! -L dist ]]; then
   INITIAL="releases/$(date +%Y%m%d-%H%M%S)-initial"
   mv dist "$INITIAL"

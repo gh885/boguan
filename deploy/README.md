@@ -48,19 +48,20 @@ GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完�
 
 ## 目录与权限
 
-| 路径                                     | 用途                                                                   |
-| :--------------------------------------- | :--------------------------------------------------------------------- |
-| `/home/<部署用户名>/boguan`              | 仓库、依赖、数据库；管理员/抓取账号维护                                |
-| `releases/<时间戳>-<随机值>/`            | 独立构建产物及 `REVISION`，保留三个版本                                |
-| `dist`                                   | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱） |
-| `.ops`                                   | 发布锁、通知节流与异地备份成功时间；0700                               |
-| `/home/<部署用户名>/backups`             | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                        |
-| `/home/<部署用户名>/ops`                 | 从当前仓库安装的运维脚本                                               |
-| `/etc/boguan/ops.env`                    | 私有配置，root:<部署用户组> 0640，不进 Git                             |
-| `/etc/boguan/ossutilconfig`              | OSS 实例角色配置，无长期密钥，root:<部署用户组> 0640                   |
-| `/etc/fail2ban/jail.d/boguan-sshd.local` | SSH 防护规则，显式对齐 `ssh.service`                                   |
-| `/home/<部署用户名>/ops-python`          | 云监控官方 Python SDK 的独立虚拟环境                                   |
-| `/srv/boguan`                            | systemd 给 Web 的只读 bind 视图，不是第二份代码                        |
+| 路径                                     | 用途                                                                                    |
+| :--------------------------------------- | :-------------------------------------------------------------------------------------- |
+| `/home/<部署用户名>/boguan`              | 仓库、依赖、数据库；管理员/抓取账号维护                                                 |
+| `releases/<时间戳>-<随机值>/`            | 独立构建产物及 `REVISION`，保留三个版本                                                 |
+| `dist`                                   | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱）                  |
+| `.ops`                                   | 发布锁、通知节流与异地备份成功时间；0700                                                |
+| `/home/<部署用户名>/backups`             | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                                         |
+| `/home/<部署用户名>/ops`                 | 从当前仓库安装的运维脚本                                                                |
+| `/etc/boguan/ops.env`                    | 私有配置，root:<部署用户组> 0640，不进 Git                                              |
+| `/etc/boguan/ossutilconfig`              | OSS 实例角色配置，无长期密钥，root:<部署用户组> 0640                                    |
+| `/etc/fail2ban/jail.d/boguan-sshd.local` | SSH 防护规则，显式对齐 `ssh.service`                                                    |
+| `/home/<部署用户名>/ops-python`          | 云监控官方 Python SDK 的独立虚拟环境                                                    |
+| `/srv/boguan`                            | systemd 给 Web 的只读 bind 视图，不是第二份代码                                         |
+| `data/`                                  | 数据库与正文；目录 2750、库文件 0640，组 `boguan-web` 只读，默认 ACL 让新 WAL 保持 0640 |
 
 发布产物运行在 `$APP/releases/` 下，依赖从仓库根的 `node_modules` 解析（`bunfig.toml` 用 `hoisted` linker，否则原生模块 `@node-rs/jieba` 只落在 `apps/web/node_modules`，release 目录解析不到）。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
 
@@ -72,7 +73,7 @@ Web 内存硬上限 512 MiB、V8 old space 256 MiB，避免搜索失控耗尽全
 
 ## 安装与更新
 
-系统依赖：Node 24、Bun 1.4、Caddy、sqlite3、Python 3、util-linux。原生依赖必须在 Linux 上安装。
+系统依赖：Node 24、Bun 1.4、Caddy、sqlite3、Python 3、util-linux、acl。原生依赖必须在 Linux 上安装。
 `esbuild` 的安装脚本通过仓库的 `trustedDependencies` 显式允许，不在服务器临时改清单。
 
 首次安装：先将经 CI 校验的代码检出到 `/home/<部署用户名>/boguan`，使用锁文件安装依赖、应用数据库迁移、
