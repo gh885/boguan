@@ -101,6 +101,9 @@ cd "$APP"
 sudo mkdir -p releases
 sudo chown -R "$HUMAN_USER":boguan-ops "$APP"
 sudo chmod 2775 "$APP"
+# git 元数据归运维账号：发布路径要往 .git 里写对象与索引，属主与执行身份不一致时
+# 会因目录不可写而失败（objects/pack 临时文件）。
+sudo chown -R boguan-ops:boguan-ops "$APP/.git" 2>/dev/null || true
 # 私有环境文件不进公共读：单一属组，且清掉可能继承来的 ACL。
 sudo find "$APP" -maxdepth 2 -name '.env*' -exec chown root:boguan-ops {} + -exec chmod 0640 {} + -exec setfacl -b {} + 2>/dev/null || true
 # releases 按组可写（发布落产物），同时保持 other 可读：dist 是相对软链，Web 必须能穿过。
