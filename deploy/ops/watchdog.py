@@ -74,7 +74,24 @@ else:
         issues.append(f"HTTPS 证书将在 {days} 天后过期")
 
 
-def status_5xx(window: float) -> tuple[int, int, int]:
+def publish_moments() -> list[float]:
+    moments = []
+    try:
+        moments.append((app / "dist/REVISION").stat().st_mtime)
+    except OSError:
+        pass
+    try:
+        moments.extend(
+            float(line)
+            for line in (app / ".ops/publish-times").read_text().split()
+            if line.strip()
+        )
+    except (OSError, ValueError):
+        pass
+    return moments
+
+
+def status_5xx(moments: list[float]) -> tuple[int, int, int]:
     total = inside = outside = 0
     cutoff = time.time() - 86400
     with access_log.open(errors="replace") as lines:
@@ -89,7 +106,7 @@ def status_5xx(window: float) -> tuple[int, int, int]:
             total += 1
             if (entry.get("status") or 0) < 500:
                 continue
-            if window and abs(stamp - window) <= 20 * 60:
+            if any(abs(stamp - moment) <= 20 * 60 for moment in moments):
                 inside += 1
             else:
                 outside += 1
@@ -97,11 +114,7 @@ def status_5xx(window: float) -> tuple[int, int, int]:
 
 
 try:
-    revision = (app / "dist/REVISION").stat().st_mtime
-except OSError:
-    revision = 0
-try:
-    total, inside, outside = status_5xx(revision)
+    total, inside, outside = status_5xx(publish_moments())
 except OSError as error:
     issues.append(f"访问日志不可读: {error.__class__.__name__}")
 else:
