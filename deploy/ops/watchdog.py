@@ -8,6 +8,7 @@ import shutil
 import socket
 import sqlite3
 import ssl
+import subprocess
 import sys
 import time
 from urllib.parse import urlsplit
@@ -144,8 +145,34 @@ def check_certificate() -> None:
         issues.append(f"HTTPS 证书将在 {days} 天后过期")
 
 
+def web_start_moment() -> float | None:
+    try:
+        out = subprocess.run(
+            [
+                "systemctl",
+                "show",
+                "boguan-web",
+                "-p",
+                "ExecMainStartTimestamp",
+                "--timestamp=unix",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    try:
+        return float(out.strip().split("=", 1)[-1].lstrip("@"))
+    except ValueError:
+        return None
+
+
 def publish_moments() -> list[float]:
     moments = []
+    start = web_start_moment()
+    if start:
+        moments.append(start)
     try:
         moments.append((APP / "dist/REVISION").stat().st_mtime)
     except OSError:
