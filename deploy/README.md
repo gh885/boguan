@@ -136,7 +136,7 @@ CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月�
 
 首次启用新版部署策略时，先在服务器从经审查提交检出代码、执行 `bash deploy/ops/bootstrap.sh` 安装新的 `deploy-policy.py` / `migrate-safe.sh`，确认服务与计时器正常，再设置 `BOGUAN_DEPLOY_ENABLED=true`。策略拒绝会令 Actions 部署 job 失败、生产版本保持不变；先看 Actions 输出中的具体 `MANUAL` 路径，再走人工升级步骤。暂停自动发布可设 `BOGUAN_DEPLOY_ENABLED=false`；重新启用前确认没有部署单元在运行且 `dist/REVISION` 与服务器检出 SHA 一致。
 
-`publish.sh`、抓取、探活与自动部署使用同一把发布锁。外部部署调用不得与在线迁移并行；数据库备份保留在 `/var/backups/boguan`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
+`publish.sh`、抓取、探活与自动部署使用同一把发布锁。抓取与发布争锁时等待最多 10 分钟，探活与发布仍立即失败——5 分钟一轮的探针不该把每日抓取挤掉。外部部署调用不得与在线迁移并行；数据库备份保留在 `/var/backups/boguan`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
 
 ### GitHub Actions 自动部署
 

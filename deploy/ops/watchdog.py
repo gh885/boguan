@@ -22,9 +22,11 @@ ACCESS_LOG = Path(
 HEARTBEAT = Path(os.environ.get("BOGUAN_PROBE_HEARTBEAT", APP / ".ops/probe-success"))
 FRESH_SECONDS = 36 * 3600
 HEARTBEAT_STALE = 20 * 60
+FIVE_XX_THRESHOLD = 5
 DISK_FREE_MB = int(os.environ.get("BOGUAN_DISK_FREE_MB", 2048))
 DISK_USED_PCT = float(os.environ.get("BOGUAN_DISK_USED_PCT", 85))
 DATABASE = APP / "data/boguan.db"
+FIVE_XX_MARKER = APP / ".ops/5xx-alerted"
 
 issues = []
 app_ready = True
@@ -188,9 +190,10 @@ def publish_moments() -> list[float]:
     return moments
 
 
-def status_5xx(moments: list[float]) -> tuple[int, int, int]:
-    total = inside = outside = 0
+def status_5xx(moments: list[float]) -> tuple[int, int, int, int]:
+    total = inside = outside = latest = 0
     cutoff = time.time() - 86400
+    recent = time.time() - 3600
     with ACCESS_LOG.open(errors="replace") as lines:
         for line in lines:
             try:
@@ -207,22 +210,36 @@ def status_5xx(moments: list[float]) -> tuple[int, int, int]:
                 inside += 1
             else:
                 outside += 1
-    return total, inside, outside
+                if stamp >= recent:
+                    latest += 1
+    return total, inside, outside, latest
 
 
 def check_5xx() -> None:
     try:
-        total, inside, outside = status_5xx(publish_moments())
+        total, inside, outside, latest = status_5xx(publish_moments())
     except OSError as error:
         issues.append(
             f"访问日志不可读 {ACCESS_LOG}: {error.__class__.__name__}"
             "（确认运维账号在 caddy 组，bootstrap.sh 负责加入）"
         )
         return
-    if outside >= 5:
+    if outside < FIVE_XX_THRESHOLD:
+        FIVE_XX_MARKER.unlink(missing_ok=True)
+        return
+    if latest >= FIVE_XX_THRESHOLD:
+        FIVE_XX_MARKER.write_text(f"{time.time():.0f} {outside}\n")
         issues.append(
-            f"发布窗口外 5xx {outside} 条（窗口内 {inside} 条，总请求 {total}）"
+            f"最近 1 小时窗口外 5xx {latest} 条"
+            f"（24 小时累计 {outside} 条，窗口内 {inside} 条，总请求 {total}）"
         )
+        return
+    if FIVE_XX_MARKER.exists():
+        return
+    FIVE_XX_MARKER.write_text(f"{time.time():.0f} {outside}\n")
+    issues.append(
+        f"发布窗口外 5xx {outside} 条（窗口内 {inside} 条，总请求 {total}）"
+    )
 
 
 def main() -> None:

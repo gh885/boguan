@@ -4,7 +4,7 @@ set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 export BOGUAN_DB="${BOGUAN_DB:-$APP/data/boguan.db}"
 cd "$APP"
-lock_deploy
+lock_deploy 600
 trap 'exit 130' INT
 trap 'exit 143' TERM
 

@@ -61,8 +61,8 @@ def main() -> None:
     state = Path(os.environ.get("BOGUAN_APP", "/srv/boguan-app")) / ".ops" / "alerts"
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     marker = state / unit
-    if marker.exists() and time.time() - marker.stat().st_mtime < 3600:
-        print(f"{unit}: 一小时内通知平台已接收，抑制重复告警")
+    if marker.exists() and time.time() - marker.stat().st_mtime < 6 * 3600:
+        print(f"{unit}: 六小时内通知平台已接收，抑制重复告警")
         return
     details = subprocess.run(
         ["systemctl", "show", unit, "-p", "Result", "-p", "ExecMainStatus", "-p", "ActiveState"],
