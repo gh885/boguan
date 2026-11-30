@@ -1,0 +1,9 @@
+# Ubuntu 24.04 的 SSH 单元是 ssh.service，默认 journalmatch 只写 _SYSTEMD_UNIT=sshd.service。
+# 显式对齐 ssh.service，并保留 _COMM=sshd 作为兜底，避免过滤器静默失效。
+[sshd]
+enabled = true
+port = 22
+maxretry = 5
+bantime = 600
+findtime = 600
+journalmatch = _SYSTEMD_UNIT=ssh.service + _COMM=sshd

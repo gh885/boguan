@@ -3,11 +3,14 @@
 from pathlib import Path
 import fcntl
 import importlib.util
+import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -142,6 +145,19 @@ class OpsTests(unittest.TestCase):
         self.assertTrue((self.app / "releases/old").is_dir())
         self.assertEqual((self.app / "dist").stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.app / "dist/REVISION").read_text(), "test-revision\n")
+
+    def test_publish_carries_previous_hashed_assets(self):
+        assets = self.app / "releases/old/client/_astro"
+        assets.mkdir(parents=True)
+        legacy = assets / "App.OLDHASH.css"
+        legacy.write_text("body{}")
+        result = self.run_script("publish.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        target = os.readlink(self.app / "dist")
+        carried = self.app / target / "client/_astro/App.OLDHASH.css"
+        self.assertTrue(carried.is_file(), result.stdout)
+        self.assertEqual(carried.stat().st_ino, legacy.stat().st_ino)
+        self.assertEqual(carried.read_text(), "body{}")
 
     def test_failed_build_never_switches(self):
         result = self.run_script("publish.sh", scenario="build-fails")
@@ -431,6 +447,86 @@ export -f git
         result = self.run_script("offsite.sh")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.app / ".ops/offsite-success").exists())
+
+
+class WatchdogTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="boguan-watchdog-")
+        self.root = Path(self.temp.name)
+        self.app = self.root / "app"
+        (self.app / "data").mkdir(parents=True)
+        (self.app / ".ops").mkdir()
+        (self.app / "dist").mkdir()
+        (self.app / "dist/REVISION").write_text("test\n")
+        self.backups = self.root / "backups"
+        self.backups.mkdir()
+        (self.backups / "boguan-20260101-000000.db.gz").write_bytes(b"x")
+        self.log = self.root / "access.json"
+        self.log.write_text("")
+        with sqlite3.connect(self.app / "data/boguan.db") as db:
+            db.executescript(
+                """
+                CREATE TABLE posts(id INTEGER PRIMARY KEY, first_seen_at TEXT);
+                CREATE TABLE crawl_jobs(id INTEGER PRIMARY KEY, status TEXT, finished_at TEXT);
+                CREATE TABLE sources(slug TEXT, enabled INTEGER, last_run_at TEXT, blocked_at TEXT);
+                """
+            )
+        self.stamp_new()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def stamp_new(self):
+        recent = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        with sqlite3.connect(self.app / "data/boguan.db") as db:
+            db.execute("DELETE FROM posts")
+            db.execute("DELETE FROM crawl_jobs")
+            db.execute("DELETE FROM sources")
+            db.execute("INSERT INTO posts VALUES(1, ?)", (recent,))
+            db.execute("INSERT INTO crawl_jobs VALUES(1, 'ok', ?)", (recent,))
+            db.execute("INSERT INTO sources VALUES('demo', 1, ?, NULL)", (recent,))
+
+    def run_watchdog(self):
+        env = dict(os.environ, BOGUAN_APP=str(self.app), BOGUAN_BACKUP_DIR=str(self.backups),
+                   BOGUAN_ACCESS_LOG=str(self.log), BOGUAN_PUBLIC_URL="http://127.0.0.1:9")
+        env.pop("BOGUAN_OSS_BUCKET", None)
+        return subprocess.run(["python3", str(OPS / "watchdog.py")], env=env,
+                              capture_output=True, text=True, timeout=30)
+
+    def write_log(self, count, offset_seconds):
+        stamp = time.time() + offset_seconds
+        lines = [json.dumps({"ts": stamp, "status": 502, "request": {"uri": "/"}})] * count
+        self.log.write_text("\n".join(lines) + "\n")
+
+    def test_clean_state_passes(self):
+        result = self.run_watchdog()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_stale_content_is_reported(self):
+        with sqlite3.connect(self.app / "data/boguan.db") as db:
+            db.execute("UPDATE posts SET first_seen_at = '2020-01-01T00:00:00.000Z'")
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("7 天没有新文章入库", result.stderr)
+
+    def test_5xx_outside_publish_window_is_reported(self):
+        os.utime(self.app / "dist/REVISION", (time.time() - 7200, time.time() - 7200))
+        self.write_log(5, -3600)
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("发布窗口外 5xx 5 条", result.stderr)
+
+    def test_5xx_inside_publish_window_is_tolerated(self):
+        os.utime(self.app / "dist/REVISION", (time.time(), time.time()))
+        self.write_log(6, -60)
+        result = self.run_watchdog()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_unreadable_access_log_is_reported(self):
+        self.log.chmod(0)
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("访问日志不可读", result.stderr)
 
 
 if __name__ == "__main__":
