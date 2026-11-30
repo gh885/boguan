@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 被运维脚本 source；配置由 systemd EnvironmentFile 注入，不执行配置文件。
 OPS_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-APP=${BOGUAN_APP:-/home/xun/boguan}
+APP=${BOGUAN_APP:-/srv/boguan-app}
+export CRAWL_STATE=${BOGUAN_CRAWL_STATE:-/var/lib/boguan-crawler/last-crawl}
 PUBLIC_URL=${BOGUAN_PUBLIC_URL:-https://boguan.org.cn}
 LOCAL_URL=${BOGUAN_LOCAL_URL:-http://127.0.0.1:4321}
 SEARCH_PATH='/search?q=MySQL'

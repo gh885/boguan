@@ -1,0 +1,28 @@
+[Unit]
+Description=Boguan crawl and database check
+After=network-online.target
+Wants=network-online.target
+OnSuccess=boguan-release.service
+OnFailure=boguan-alert@%n.service
+
+[Service]
+Type=oneshot
+User=boguan-crawler
+Group=boguan-crawler
+WorkingDirectory=/srv/boguan-app
+Environment=HOME=/var/lib/boguan-crawler
+Environment=BOGUAN_CRAWL_STATE=/var/lib/boguan-crawler/last-crawl
+ExecStart=/bin/bash /opt/boguan/ops/crawl.sh
+TimeoutStartSec=1800
+TimeoutStopSec=150
+KillMode=control-group
+Nice=10
+UMask=0022
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/boguan-app/data /srv/boguan-app/.ops /var/lib/boguan-crawler
+InaccessiblePaths=-/etc/boguan

@@ -10,13 +10,13 @@ StartLimitBurst=5
 Type=simple
 User=boguan-web
 Group=boguan-web
-WorkingDirectory=/srv/boguan
+WorkingDirectory=/srv/boguan-app
 Environment=NODE_ENV=production
 Environment=HOST=127.0.0.1
 Environment=PORT=4321
-Environment=BOGUAN_DB=/srv/boguan/data/boguan.db
+Environment=BOGUAN_DB=/srv/boguan-app/data/boguan.db
 Environment=NODE_OPTIONS=--max-old-space-size=256
-ExecStart=/usr/local/bin/node /srv/boguan/dist/server/entry.mjs
+ExecStart=/usr/local/bin/node /srv/boguan-app/dist/server/entry.mjs
 Restart=on-failure
 RestartSec=10
 KillSignal=SIGTERM
@@ -27,8 +27,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-BindReadOnlyPaths=/home/xun/boguan:/srv/boguan
-InaccessiblePaths=/srv/boguan/data/bodies -/srv/boguan/.git -/srv/boguan/.ops -/srv/boguan/.env -/srv/boguan/.env.production -/etc/boguan
+InaccessiblePaths=/srv/boguan-app/data/bodies /srv/boguan-app/.git /srv/boguan-app/.ops /srv/boguan-app/deploy -/srv/boguan-app/.env -/srv/boguan-app/.env.production -/etc/boguan
 ProtectKernelTunables=true
 ProtectKernelModules=true
 ProtectControlGroups=true

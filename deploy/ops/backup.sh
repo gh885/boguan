@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
-DEST=${BOGUAN_BACKUP_DIR:-/home/xun/backups}
+DEST=${BOGUAN_BACKUP_DIR:-/var/backups/boguan}
 mkdir -p "$DEST"
 chmod 700 "$DEST"
 find "$DEST" -maxdepth 1 -type f \( -name 'boguan-*.db.gz' -o -name 'boguan-*.db.gz.sha256' \) -exec chmod 600 {} +

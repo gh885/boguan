@@ -6,11 +6,11 @@ OnFailure=boguan-alert@%n.service
 
 [Service]
 Type=oneshot
-User=xun
-Group=xun
-WorkingDirectory=/home/xun/boguan
+User=boguan-ops
+Group=boguan-ops
+WorkingDirectory=/srv/boguan-app
 EnvironmentFile=-/etc/boguan/ops.env
-ExecStart=/bin/bash /home/xun/ops/deploy-ref.sh %i
+ExecStart=/bin/bash /opt/boguan/ops/deploy-ref.sh %i
 TimeoutStartSec=15min
 TimeoutStopSec=150
 KillMode=control-group

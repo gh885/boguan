@@ -36,7 +36,7 @@ ssh aliyun
 | Port         | `22`（默认）                                          |
 | IdentityFile | `~/.ssh/aliyun-ecs-key`（本机私钥路径，不是仓库文件） |
 | 登录后主目录 | `/home/<部署用户名>`                                  |
-| 项目目录     | `/home/<部署用户名>/boguan`                           |
+| 项目目录     | `/srv/boguan-app`（不在人的主目录下，见 ADR 0004）    |
 
 不使用别名时的等效命令：
 
@@ -48,27 +48,49 @@ GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完�
 
 ## 目录与权限
 
-| 路径                                     | 用途                                                                                    |
-| :--------------------------------------- | :-------------------------------------------------------------------------------------- |
-| `/home/<部署用户名>/boguan`              | 仓库、依赖、数据库；管理员/抓取账号维护                                                 |
-| `releases/<时间戳>-<随机值>/`            | 独立构建产物及 `REVISION`，保留三个版本                                                 |
-| `dist`                                   | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱）                  |
-| `.ops`                                   | 发布锁、通知节流与异地备份成功时间；0700                                                |
-| `/home/<部署用户名>/backups`             | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                                         |
-| `/home/<部署用户名>/ops`                 | 从当前仓库安装的运维脚本                                                                |
-| `/etc/boguan/ops.env`                    | 私有配置，root:<部署用户组> 0640，不进 Git                                              |
-| `/etc/boguan/ossutilconfig`              | OSS 实例角色配置，无长期密钥，root:<部署用户组> 0640                                    |
-| `/etc/fail2ban/jail.d/boguan-sshd.local` | SSH 防护规则，显式对齐 `ssh.service`                                                    |
-| `/home/<部署用户名>/ops-python`          | 云监控官方 Python SDK 的独立虚拟环境                                                    |
-| `/srv/boguan`                            | systemd 给 Web 的只读 bind 视图，不是第二份代码                                         |
-| `data/`                                  | 数据库与正文；目录 2750、库文件 0640，组 `boguan-web` 只读，默认 ACL 让新 WAL 保持 0640 |
+| 路径                                     | 用途                                                                                           |
+| :--------------------------------------- | :--------------------------------------------------------------------------------------------- |
+| `/srv/boguan-app`                        | 仓库、依赖、数据库与正文；不走人的主目录（见 ADR 0004）                                        |
+| `releases/<时间戳>-<随机值>/`            | 独立构建产物及 `REVISION`，保留三个版本                                                        |
+| `dist`                                   | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱）                         |
+| `.ops`                                   | 发布锁、通知节流、抓取与异地备份状态；`boguan-ops` 0700                                        |
+| `/var/backups/boguan`                    | SQLite 压缩快照及 SHA256，保留 14 份；`boguan-ops` 0700，文件 0600                             |
+| `/opt/boguan/ops`                        | 从当前仓库安装的运维脚本；root 拥有、`boguan-ops` 只读                                         |
+| `/opt/boguan/ops-python`                 | 云监控官方 Python SDK 的独立虚拟环境                                                           |
+| `/etc/boguan/ops.env`                    | 私有配置，root:boguan-ops 0640，不进 Git                                                       |
+| `/etc/boguan/ossutilconfig`              | OSS 实例角色配置，无长期密钥，root:boguan-ops 0640                                             |
+| `/etc/fail2ban/jail.d/boguan-sshd.local` | SSH 防护规则，显式对齐 `ssh.service`                                                           |
+| `/srv/boguan`                            | systemd 给 Web 的只读 bind 视图，不是第二份代码                                                |
+| `data/`                                  | 数据库与正文；目录 2750，`boguan-crawler` 可写、`boguan-web` 只读，默认 ACL 让新 WAL 保持 0640 |
+| `data/bodies/`                           | 正文文件；`boguan-crawler:boguan-ops` 0750，Web 不可达                                         |
 
-发布产物运行在 `$APP/releases/` 下，依赖从仓库根的 `node_modules` 解析（`bunfig.toml` 用 `hoisted` linker，否则原生模块 `@node-rs/jieba` 只落在 `apps/web/node_modules`，release 目录解析不到）。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
+## 账号与权限
 
-Web 使用无登录账号 `boguan-web`，`ProtectHome=true`，只能通过 `/srv/boguan` 只读访问应用。
+四个账号按三条判据切分：接触不可信输入、持有密钥、能否提权。判据与迁移记录见 [ADR 0004](../docs/adr/0004-privilege-separation.md)。
+
+| 账号             |   登录    | 不可信输入 | 密钥 | 提权       | 职责                               |
+| :--------------- | :-------: | :--------: | :--: | :--------- | :--------------------------------- |
+| `boguan-web`     |    无     |     是     |  否  | 否         | 公网渲染与搜索，只读数据库         |
+| `boguan-crawler` |    无     |     是     |  否  | 否         | 抓取、校验、写数据库与正文         |
+| `boguan-ops`     | 强制命令  |     否     |  是  | 受限白名单 | 备份、异地、健康、告警、发布编排   |
+| `<部署用户名>`   | 密码/密钥 |     否     |  否  | 密码       | 人工登录与交互式运维，不跑定时任务 |
+
+免密只覆盖同时满足「可回滚」与「不会锁死管理员入口」的动作，其余保持人工执行：
+
+| 级  | 动作                                                                                                                                         | 授权                                                     |
+| :-- | :------------------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------- |
+| A   | `systemctl restart/stop/start/reset-failed boguan-web`、`boguan-deploy@*.service`、`restart caddy`、`restart fail2ban`、`fail2ban-client -t` | `boguan-ops` 免密                                        |
+| B   | 改项目单元、跑 `/opt/boguan/ops` 下固定脚本                                                                                                  | 人工，且 `/etc` 进 etckeeper、系统盘有每日快照之后才放宽 |
+| C   | `sshd_config`、`ufw` 规则、`sudoers`、`authorized_keys`、安全组、账号增删、`apt purge`、删除数据与备份                                       | 仅人工，永不委托                                         |
+
+`sshd_config`、包过滤与安全组错了会把人挡在门外，恢复只能走控制台 VNC；这类动作没有「回滚」只有「人工修复」，所以不进白名单。免密规则只能来自 `/etc/sudoers.d/boguan-ops`，不得存在 `ALL=(ALL) NOPASSWD:ALL` 一类通用规则；发现即移出并记录。
+
+部署产物运行在 `$APP/releases/` 下，依赖从仓库根的 `node_modules` 解析（`bunfig.toml` 用 `hoisted` linker，否则原生模块 `@node-rs/jieba` 只落在 `apps/web/node_modules`，release 目录解析不到）。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
+
+Web 使用无登录账号 `boguan-web`，`ProtectHome=true`，直接以 `/srv/boguan-app` 为工作目录（应用不再位于任何人的主目录下，无需 bind 视图）。
 正文、`.git`、`.ops`、备份、运维配置不可访问，服务不具有 sudo 权限。SQLite 连接自身也只读。
 
-部署账号 `xun` 的免密 sudo 只能来自 `/etc/sudoers.d/boguan-xun`，内容限于服务重载、部署单元、fail2ban 校验与观测所需的三条 `usermod`。不得存在 `ALL=(ALL) NOPASSWD:ALL` 一类通用免密规则；发现即移出并记录。`bootstrap.sh` 需要安装文件、写 sudoers 与重载单元，由管理员在交互会话中用密码执行，不由自动部署或每日任务触发。
+`bootstrap.sh` 需要安装文件、写 sudoers 与重载单元，由管理员在交互会话中用密码执行，不由自动部署或每日任务触发。
 Web 内存硬上限 512 MiB、V8 old space 256 MiB，避免搜索失控耗尽全机；需要随实际数据量观察调整。
 
 ## 安装与更新
@@ -76,11 +98,11 @@ Web 内存硬上限 512 MiB、V8 old space 256 MiB，避免搜索失控耗尽全
 系统依赖：Node 24、Bun 1.4、Caddy、sqlite3、Python 3、util-linux、acl。原生依赖必须在 Linux 上安装。
 `esbuild` 的安装脚本通过仓库的 `trustedDependencies` 显式允许，不在服务器临时改清单。
 
-首次安装：先将经 CI 校验的代码检出到 `/home/<部署用户名>/boguan`，使用锁文件安装依赖、应用数据库迁移、
+首次安装：先将经 CI 校验的代码检出到 `/srv/boguan-app`，使用锁文件安装依赖、应用数据库迁移、
 准备数据并完成首构建。迁移和依赖变更是显式发布步骤；不要把它们放进每日任务。
 
 ```bash
-cd /home/<部署用户名>/boguan
+cd /srv/boguan-app
 bun install --frozen-lockfile
 # 空数据库：执行 db:init、db:seed，再导入备份或进行首次合规抓取。
 # 现有数据库的迁移前先备份，评估旧版本兼容性。
@@ -114,7 +136,7 @@ CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月�
 
 首次启用新版部署策略时，先在服务器从经审查提交检出代码、执行 `bash deploy/ops/bootstrap.sh` 安装新的 `deploy-policy.py` / `migrate-safe.sh`，确认服务与计时器正常，再设置 `BOGUAN_DEPLOY_ENABLED=true`。策略拒绝会令 Actions 部署 job 失败、生产版本保持不变；先看 Actions 输出中的具体 `MANUAL` 路径，再走人工升级步骤。暂停自动发布可设 `BOGUAN_DEPLOY_ENABLED=false`；重新启用前确认没有部署单元在运行且 `dist/REVISION` 与服务器检出 SHA 一致。
 
-`publish.sh`、抓取、探活与自动部署使用同一把发布锁。外部部署调用不得与在线迁移并行；数据库备份保留在 `/home/<部署用户名>/backups`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
+`publish.sh`、抓取、探活与自动部署使用同一把发布锁。外部部署调用不得与在线迁移并行；数据库备份保留在 `/var/backups/boguan`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
 
 ### GitHub Actions 自动部署
 
@@ -125,7 +147,7 @@ PR 只检查。main 的运行和生产部署均不取消进行中的发布，避
 `BOGUAN_DEPLOY_KEY`、`BOGUAN_DEPLOY_KNOWN_HOSTS`——敏感值（含主机地址与部署用户名）一律走 secret，
 日志自动打码，不以明文 variables 形式公开。专用 Ed25519 私钥只进入 GitHub secret；
 known_hosts 由已有可信 SSH 通道取得，工作流严格校验主机密钥，不使用 `StrictHostKeyChecking=no`。
-服务器 authorized_keys 对此公钥设置 `restrict,command="/bin/bash /home/<部署用户名>/ops/deploy-ref.sh --ssh"`，
+服务器 authorized_keys 对此公钥设置 `restrict,command="/bin/bash /opt/boguan/ops/deploy-ref.sh --ssh"`，
 只接受 `deploy <完整 SHA>`，不允许任意 SSH 命令、转发或交互式 shell。
 
 Actions 检出完整历史，确认 main 仍指向该 SHA，生成 Git bundle 并通过 SSH 标准输入传送。
@@ -153,7 +175,8 @@ ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路
 | 每 5 分钟                   | `boguan-health`   | 本地 + 公网首页和搜索；本地故障重启 Web，边缘故障重启 Caddy；全部恢复才成功                                      |
 | 每天 03:30                  | `boguan-backup`   | SQLite 在线快照、完整性/外键/FTS 校验、gzip + SHA256                                                             |
 | 每天 03:45                  | `boguan-offsite`  | 最新快照上传 OSS，再下载、校验并恢复验证                                                                         |
-| 每天 04:30，最多抖动 5 分钟 | `boguan-daily`    | 抓取、对账清理、完整性检查、构建、切换、HTTP 校验                                                                |
+| 每天 04:30，最多抖动 5 分钟 | `boguan-crawl`    | 抓取、对账清理、完整性检查；成功后由 `OnSuccess=` 触发 `boguan-release`，抓取失败仍发布既有数据并计入最终状态    |
+| 紧随上一条                  | `boguan-release`  | 构建独立 release、原子切换、HTTP 校验；本次任务唯一一次告警出口                                                  |
 | 每小时                      | `boguan-watchdog` | 磁盘低于 2 GiB/使用超过 85%、备份/抓取超过 36 小时、源被阻止、证书剩余不足 14 天、7 天无新增入库、发布窗口外 5xx |
 | 每小时第 7/22/37/52 分钟    | GitHub Actions    | ECS 之外请求 HTTPS 首页和搜索，失败记录为工作流失败                                                              |
 
@@ -172,11 +195,11 @@ BOGUAN_CMS_REGION=cn-beijing
 BOGUAN_RAM_ROLE=<实例角色名>
 ```
 
-在 `/home/<部署用户名>/ops-python` 创建 Python 虚拟环境，并安装锁定的直接依赖：
+在 `/opt/boguan/ops-python` 创建 Python 虚拟环境，并安装锁定的直接依赖：
 
 ```bash
-python3 -m venv /home/<部署用户名>/ops-python
-/home/<部署用户名>/ops-python/bin/pip install -r /home/<部署用户名>/ops/requirements.txt
+sudo python3 -m venv /opt/boguan/ops-python
+sudo /opt/boguan/ops-python/bin/pip install -r /opt/boguan/ops/requirements.txt
 ```
 
 Ubuntu 缺少 venv 时先安装 `python3-venv`。`bootstrap.sh` 只安装脚本和依赖清单，不隐式联网安装 SDK。
@@ -243,7 +266,7 @@ sudo systemctl enable --now boguan-offsite.timer
 下载异地 `.db.gz` 与同名 `.sha256` 到临时目录，用下面的工具验证；绝不直接覆盖线上库：
 
 ```bash
-bash /home/<部署用户名>/ops/restore-check.sh /tmp/boguan-<时间戳>.db.gz /tmp/boguan-restore-<时间戳>
+bash /opt/boguan/ops/restore-check.sh /tmp/boguan-<时间戳>.db.gz /tmp/boguan-restore-<时间戳>
 ```
 
 整机恢复顺序：安装系统与运行时 → 检出确定版本 → 从安全渠道恢复私有配置 → 临时目录恢复验证 →
@@ -254,7 +277,7 @@ bash /home/<部署用户名>/ops/restore-check.sh /tmp/boguan-<时间戳>.db.gz 
 产物手动回滚（先确认没有发布任务运行）：
 
 ```bash
-cd /home/<部署用户名>/boguan
+cd /srv/boguan-app
 exec 9>.ops/deploy.lock
 flock -n 9 || exit 1
 ls -1dt releases/*/
@@ -264,7 +287,7 @@ mv -Tf dist.new dist
 sudo systemctl reset-failed boguan-web
 sudo systemctl restart boguan-web
 # 单独校验，避免探活因持锁跳过。
-bash -c 'source /home/<部署用户名>/ops/lib.sh; wait_ready'
+bash -c 'source /opt/boguan/ops/lib.sh; wait_ready'
 ```
 
 产物回滚不回滚数据库或 node_modules。破坏性迁移、大版本依赖升级需要独立备份及兼容性方案。
@@ -278,13 +301,25 @@ Caddy 访问日志最多 5 个轮转文件、每个约 5 MiB、保留不超过 7
 ```bash
 systemctl --failed
 systemctl list-timers 'boguan-*' --all
-journalctl -u boguan-health -u boguan-daily -u boguan-backup --since today
+journalctl -u boguan-crawl -u boguan-release -u boguan-health -u boguan-backup --since today
 journalctl -u boguan-watchdog -u 'boguan-alert@*' --since today
 journalctl -k --since today | grep -i oom
 sudo fail2ban-client status sshd
 shellcheck -x -P deploy/ops deploy/ops/*.sh
 python3 deploy/ops/test_ops.py
 ```
+
+## 系统配置的版本化
+
+`/etc` 由 etckeeper 纳入 Git（`VCS="git"`）：apt 操作与 `etckeeper.timer` 运行时自动提交，改过的 `sshd_config`、`ufw` 规则、systemd 单元都能 diff 与回滚。`boguan/ops.env` 与 `ssh/ssh_host_*` 写进 `/etc/.git/info/exclude`，私有凭证不进版本库。
+
+```bash
+git -C /etc log --oneline -5
+git -C /etc diff HEAD -- ufw/user.rules
+sudo etckeeper commit "描述这次改动"
+```
+
+回滚单个文件：`git -C /etc checkout <提交> -- <路径>`。字面意义上的整盘回退仍依赖云盘快照，本仓库不代替它。
 
 分层判据、假红/假绿口径与 5xx 发布窗口基线见 [可观测性](OBSERVABILITY.md)。
 

@@ -5,7 +5,7 @@ umask 077
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 BUCKET=${BOGUAN_OSS_BUCKET:?请配置 BOGUAN_OSS_BUCKET，异地备份尚未启用}
 CONF=${OSSUTIL_CONFIG:-/etc/boguan/ossutilconfig}
-SRC=${BOGUAN_BACKUP_DIR:-/home/xun/backups}
+SRC=${BOGUAN_BACKUP_DIR:-/var/backups/boguan}
 [[ -r $CONF ]] || { log 'OSS 配置不可读，异地备份失败'; exit 1; }
 command -v ossutil >/dev/null || { log '未安装 ossutil，异地备份失败'; exit 1; }
 exec 8>"$SRC/.backup.lock"

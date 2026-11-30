@@ -2,7 +2,7 @@
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 DB=${1:-${BOGUAN_DB:-$APP/data/boguan.db}}
-BACKUP_DIR=${BOGUAN_BACKUP_DIR:-/home/xun/backups}/pre-migration
+BACKUP_DIR=${BOGUAN_BACKUP_DIR:-/var/backups/boguan}/pre-migration
 mkdir -p "$APP/.ops" "$BACKUP_DIR"
 chmod 700 "$APP/.ops" "$BACKUP_DIR"
 TEMP_DB=$(mktemp "$APP/.ops/pre-migration-XXXXXX.db")
