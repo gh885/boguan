@@ -145,6 +145,7 @@ class OpsTests(unittest.TestCase):
         self.assertTrue((self.app / "releases/old").is_dir())
         self.assertEqual((self.app / "dist").stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.app / "dist/REVISION").read_text(), "test-revision\n")
+        self.assertEqual(len((self.app / ".ops/publish-times").read_text().split()), 1)
 
     def test_publish_carries_previous_hashed_assets(self):
         assets = self.app / "releases/old/client/_astro"
@@ -519,6 +520,21 @@ class WatchdogTests(unittest.TestCase):
     def test_5xx_inside_publish_window_is_tolerated(self):
         os.utime(self.app / "dist/REVISION", (time.time(), time.time()))
         self.write_log(6, -60)
+        result = self.run_watchdog()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_earlier_publish_moment_covers_its_5xx(self):
+        os.utime(self.app / "dist/REVISION", (time.time(), time.time()))
+        moment = int(time.time() - 6 * 3600)
+        (self.app / ".ops/publish-times").write_text(f"{moment}\n")
+        stamp = moment + 30
+        self.log.write_text(
+            "\n".join(
+                json.dumps({"ts": stamp, "status": 502, "request": {"uri": "/"}})
+                for _ in range(6)
+            )
+            + "\n"
+        )
         result = self.run_watchdog()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 

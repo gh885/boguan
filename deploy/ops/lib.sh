@@ -49,6 +49,14 @@ restart_web() {
   # 故障版本可能触发启动速率限制；回滚旧版本前必须解除该限制。
   sudo -n /usr/bin/systemctl reset-failed boguan-web
   sudo -n /usr/bin/systemctl restart boguan-web
+  record_restart
+}
+
+record_restart() {
+  mkdir -p "$APP/.ops"
+  printf '%s\n' "$(date +%s)" >> "$APP/.ops/publish-times"
+  tail -n 20 "$APP/.ops/publish-times" > "$APP/.ops/publish-times.new"
+  mv -f "$APP/.ops/publish-times.new" "$APP/.ops/publish-times"
 }
 
 lock_deploy() {
