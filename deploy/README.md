@@ -321,6 +321,16 @@ sudo etckeeper commit "描述这次改动"
 
 回滚单个文件：`git -C /etc checkout <提交> -- <路径>`。字面意义上的整盘回退仍依赖云盘快照，本仓库不代替它。
 
+服务器端对齐版本不要用 `git fetch origin`：ECS 到 GitHub 的拉取实测不稳定，失败后本地 `origin/main` 会停在过期提交，随后的 `git reset --hard origin/main` 会把检出倒退到旧版本。对齐用 Git bundle——以已知提交为前置只传差异，几 KB 到几十 KB：
+
+```bash
+git bundle create fix.bundle <当前已部署SHA>..origin/main
+scp fix.bundle <服务器>:~/
+ssh <服务器> 'cd /srv/boguan-app && git fetch ~/fix.bundle refs/remotes/origin/main:refs/remotes/origin/main && git reset --hard <目标SHA>'
+```
+
+自动部署的 `deploy-ref.sh --ssh` 走的就是这条 bundle 路径，人工对齐沿用它即可。
+
 分层判据、假红/假绿口径与 5xx 发布窗口基线见 [可观测性](OBSERVABILITY.md)。
 
 测试在临时目录模拟 HTTP、重启、构建和回滚，不对线上故障注入。CI 同时执行 ShellCheck、运维回归、

@@ -51,11 +51,13 @@ if sudo test -e /etc/boguan/ossutilconfig; then
 fi
 
 # 运维脚本由 root 拥有、运维账号只读：持有免密的账号不得改写自己要执行的脚本。
-sudo install -d -m 0750 -o root -g boguan-ops "$OPS_ROOT"
-sudo install -d -m 0750 -o root -g boguan-ops "$OPS_ROOT/ops"
+# 脚本是公开代码，不需要保密；要防的是持有免密的账号改写自己下一步执行的脚本，
+# 因此归 root 拥有、对所有账号可读。仅虚拟环境保持运维账号专属。
+sudo install -d -m 0755 -o root -g root "$OPS_ROOT"
+sudo install -d -m 0755 -o root -g root "$OPS_ROOT/ops"
 sudo install -d -m 0750 -o root -g boguan-ops "$OPS_ROOT/ops-python"
-sudo install -o root -g boguan-ops -m 0750 "$DEPLOY_DIR"/ops/*.sh "$OPS_ROOT/ops/"
-sudo install -o root -g boguan-ops -m 0640 "$DEPLOY_DIR"/ops/*.py "$DEPLOY_DIR"/ops/requirements.txt "$OPS_ROOT/ops/"
+sudo install -o root -g root -m 0755 "$DEPLOY_DIR"/ops/*.sh "$OPS_ROOT/ops/"
+sudo install -o root -g root -m 0644 "$DEPLOY_DIR"/ops/*.py "$DEPLOY_DIR"/ops/requirements.txt "$OPS_ROOT/ops/"
 # notify.sh 已并入 notify.py（脚本自行切换到 SDK 虚拟环境解释器）；清理旧服务器上的残留文件。
 sudo rm -f "$OPS_ROOT/ops/notify.sh" "$OPS_ROOT/ops/daily.sh"
 sudo install -m 0644 "$DEPLOY_DIR"/systemd/*.service "$DEPLOY_DIR"/systemd/*.timer /etc/systemd/system/
