@@ -66,6 +66,8 @@ GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完�
 
 Web 使用无登录账号 `boguan-web`，`ProtectHome=true`，只能通过 `/srv/boguan` 只读访问应用。
 正文、`.git`、`.ops`、备份、运维配置不可访问，服务不具有 sudo 权限。SQLite 连接自身也只读。
+
+部署账号 `xun` 的免密 sudo 只能来自 `/etc/sudoers.d/boguan-xun`，内容限于服务重载、部署单元、fail2ban 校验与观测所需的三条 `usermod`。不得存在 `ALL=(ALL) NOPASSWD:ALL` 一类通用免密规则；发现即移出并记录。`bootstrap.sh` 需要安装文件、写 sudoers 与重载单元，由管理员在交互会话中用密码执行，不由自动部署或每日任务触发。
 Web 内存硬上限 512 MiB、V8 old space 256 MiB，避免搜索失控耗尽全机；需要随实际数据量观察调整。
 
 ## 安装与更新
