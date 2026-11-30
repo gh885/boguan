@@ -69,19 +69,4 @@ wait_ready
 SWITCHED=0
 log "published and verified -> $OUT"
 
-python3 - "$APP" "$PREVIOUS" <<'PY'
-from pathlib import Path
-import shutil
-import sys
-root = Path(sys.argv[1])
-protected = {(root / 'dist').resolve(), (root / sys.argv[2]).resolve()}
-releases = sorted((root / 'releases').iterdir(), key=lambda p: p.name, reverse=True)
-kept = len(protected)
-for release in releases:
-    if not release.is_dir() or release.is_symlink() or release.resolve() in protected:
-        continue
-    if kept < 3:
-        kept += 1
-    else:
-        shutil.rmtree(release)
-PY
+python3 "$OPS_DIR/prune-releases.py" "$APP" "$PREVIOUS"
