@@ -108,9 +108,10 @@ sudo find "$APP/.git" -type d -exec chmod g+ws {} + 2>/dev/null || true
 sudo find "$APP/.git" -type f -exec chmod g+w {} + 2>/dev/null || true
 # 私有环境文件不进公共读：单一属组，且清掉可能继承来的 ACL。
 sudo find "$APP" -maxdepth 2 -name '.env*' -exec chown root:boguan-ops {} + -exec chmod 0640 {} + -exec setfacl -b {} + 2>/dev/null || true
-# releases 按组可写（发布落产物），同时保持 other 可读：dist 是相对软链，Web 必须能穿过。
+# releases 归运维账号：它是发布产物，整树 chown 给人工账号会让旧版本目录不可删，
+# 清理阶段因 node_modules 无写权限失败。属主与执行发布的身份一致，Web 仍可穿过只读。
+sudo chown -R boguan-ops:boguan-ops "$APP/releases" 2>/dev/null || true
 sudo chmod 2775 "$APP/releases"
-sudo chgrp boguan-ops "$APP/releases"
 
 # 数据库与正文：抓取账号可写，运维账号只读（备份与校验），Web 只读。
 # 默认 ACL 让新 WAL 与正文文件保持同样的只读边界。
