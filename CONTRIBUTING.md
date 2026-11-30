@@ -28,6 +28,8 @@ vpr build
 2. 改动尽量聚焦，一个 PR 只做一件事
 3. 提交信息使用 Conventional Commits（`feat:` / `fix:` / `docs:` / `chore:`），中文或英文均可
 4. 确保 CI 通过
+5. 仓库是公开的：不得提交凭证、真实公网 IP、实例 ID、bucket 名称或报警联系人组 ID。
+   CI 的仓库卫生检查（`deploy/ops/test_ops.py`）会拦截；需要具体值时写占位符，真实值留在服务器配置。
 
 ## 新增数据源
 

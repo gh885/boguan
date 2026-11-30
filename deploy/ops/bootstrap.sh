@@ -25,9 +25,19 @@ sudo install -m 644 "$DEPLOY_DIR"/systemd/*.service "$DEPLOY_DIR"/systemd/*.time
 # 只有本项目白名单；不改动服务器上其它项目或管理员的 sudo 规则。
 TEMP=$(mktemp)
 trap 'rm -f -- "$TEMP"' EXIT
-printf '%s\n' 'xun ALL=(root) NOPASSWD: /usr/bin/systemctl restart boguan-web, /usr/bin/systemctl stop boguan-web, /usr/bin/systemctl start boguan-web, /usr/bin/systemctl reset-failed boguan-web, /usr/bin/systemctl restart caddy, /usr/bin/systemctl start boguan-deploy@*.service, /usr/bin/systemctl reset-failed boguan-deploy@*.service' > "$TEMP"
+printf '%s\n' 'xun ALL=(root) NOPASSWD: /usr/bin/systemctl restart boguan-web, /usr/bin/systemctl stop boguan-web, /usr/bin/systemctl start boguan-web, /usr/bin/systemctl reset-failed boguan-web, /usr/bin/systemctl restart caddy, /usr/bin/systemctl start boguan-deploy@*.service, /usr/bin/systemctl reset-failed boguan-deploy@*.service, /usr/bin/systemctl restart fail2ban, /usr/bin/fail2ban-client -t, /usr/sbin/usermod -aG adm xun, /usr/sbin/usermod -aG systemd-journal xun, /usr/sbin/usermod -aG caddy xun' > "$TEMP"
 sudo visudo -cf "$TEMP"
 sudo install -m 440 "$TEMP" /etc/sudoers.d/boguan-xun
+
+# 观测面：SSH 防护规则显式对齐 ssh.service，并让运维账号能读访问日志、系统 journal 与内核日志。
+if [[ -d /etc/fail2ban/jail.d ]]; then
+  sudo install -m 644 "$DEPLOY_DIR/fail2ban/boguan-sshd.local" /etc/fail2ban/jail.d/
+  sudo -n /usr/bin/fail2ban-client -t >/dev/null
+  sudo -n /usr/bin/systemctl restart fail2ban
+fi
+sudo -n /usr/sbin/usermod -aG adm xun
+sudo -n /usr/sbin/usermod -aG systemd-journal xun
+sudo -n /usr/sbin/usermod -aG caddy xun
 
 cd "$APP"
 mkdir -p releases .ops

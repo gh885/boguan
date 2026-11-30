@@ -3,11 +3,15 @@
 from pathlib import Path
 import fcntl
 import importlib.util
+import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
+from datetime import datetime, timezone
 from types import SimpleNamespace
 import unittest
 from unittest import mock
@@ -142,6 +146,20 @@ class OpsTests(unittest.TestCase):
         self.assertTrue((self.app / "releases/old").is_dir())
         self.assertEqual((self.app / "dist").stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.app / "dist/REVISION").read_text(), "test-revision\n")
+        self.assertEqual(len((self.app / ".ops/publish-times").read_text().split()), 1)
+
+    def test_publish_carries_previous_hashed_assets(self):
+        assets = self.app / "releases/old/client/_astro"
+        assets.mkdir(parents=True)
+        legacy = assets / "App.OLDHASH.css"
+        legacy.write_text("body{}")
+        result = self.run_script("publish.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        target = os.readlink(self.app / "dist")
+        carried = self.app / target / "client/_astro/App.OLDHASH.css"
+        self.assertTrue(carried.is_file(), result.stdout)
+        self.assertEqual(carried.stat().st_ino, legacy.stat().st_ino)
+        self.assertEqual(carried.read_text(), "body{}")
 
     def test_failed_build_never_switches(self):
         result = self.run_script("publish.sh", scenario="build-fails")
@@ -291,7 +309,7 @@ class OpsTests(unittest.TestCase):
             'alibabacloud_credentials.models': SimpleNamespace(Config=model),
             'alibabacloud_tea_openapi.models': SimpleNamespace(Config=model),
         }
-        environment = dict(self.env, BOGUAN_CMS_GROUP_ID='247878023',
+        environment = dict(self.env, BOGUAN_CMS_GROUP_ID='100000001',
                            BOGUAN_CMS_REGION='cn-beijing', BOGUAN_RAM_ROLE='boguan-ops')
         with mock.patch.dict(os.environ, environment, clear=True), \
                 mock.patch.dict(notify.sys.modules, modules):
@@ -303,7 +321,7 @@ class OpsTests(unittest.TestCase):
             notify.publish_cloudmonitor('boguan-health.service', 'test message')
             request, runtime = send.call_args.args
             self.assertEqual(request.event_info[0].event_name, 'BoguanTaskFailed')
-            self.assertEqual(request.event_info[0].group_id, '247878023')
+            self.assertEqual(request.event_info[0].group_id, '100000001')
             self.assertFalse(runtime.autoretry)
             config = credentials.call_args.args[0]
             self.assertTrue(config.enable_imds_v2)
@@ -431,6 +449,186 @@ export -f git
         result = self.run_script("offsite.sh")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.app / ".ops/offsite-success").exists())
+
+
+class WatchdogTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="boguan-watchdog-")
+        self.root = Path(self.temp.name)
+        self.app = self.root / "app"
+        (self.app / "data").mkdir(parents=True)
+        (self.app / ".ops").mkdir()
+        (self.app / "dist").mkdir()
+        (self.app / "dist/REVISION").write_text("test\n")
+        self.backups = self.root / "backups"
+        self.backups.mkdir()
+        (self.backups / "boguan-20260101-000000.db.gz").write_bytes(b"x")
+        self.log = self.root / "access.json"
+        self.log.write_text("")
+        with sqlite3.connect(self.app / "data/boguan.db") as db:
+            db.executescript(
+                """
+                CREATE TABLE posts(id INTEGER PRIMARY KEY, first_seen_at TEXT);
+                CREATE TABLE crawl_jobs(id INTEGER PRIMARY KEY, status TEXT, finished_at TEXT);
+                CREATE TABLE sources(slug TEXT, enabled INTEGER, last_run_at TEXT, blocked_at TEXT);
+                """
+            )
+        self.stamp_new()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def stamp_new(self):
+        recent = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        with sqlite3.connect(self.app / "data/boguan.db") as db:
+            db.execute("DELETE FROM posts")
+            db.execute("DELETE FROM crawl_jobs")
+            db.execute("DELETE FROM sources")
+            db.execute("INSERT INTO posts VALUES(1, ?)", (recent,))
+            db.execute("INSERT INTO crawl_jobs VALUES(1, 'ok', ?)", (recent,))
+            db.execute("INSERT INTO sources VALUES('demo', 1, ?, NULL)", (recent,))
+
+    def run_watchdog(self):
+        env = dict(os.environ, BOGUAN_APP=str(self.app), BOGUAN_BACKUP_DIR=str(self.backups),
+                   BOGUAN_ACCESS_LOG=str(self.log), BOGUAN_PUBLIC_URL="http://127.0.0.1:9")
+        env.pop("BOGUAN_OSS_BUCKET", None)
+        return subprocess.run(["python3", str(OPS / "watchdog.py")], env=env,
+                              capture_output=True, text=True, timeout=30)
+
+    def write_log(self, count, offset_seconds):
+        stamp = time.time() + offset_seconds
+        lines = [json.dumps({"ts": stamp, "status": 502, "request": {"uri": "/"}})] * count
+        self.log.write_text("\n".join(lines) + "\n")
+
+    def test_clean_state_passes(self):
+        result = self.run_watchdog()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_stale_content_is_reported(self):
+        with sqlite3.connect(self.app / "data/boguan.db") as db:
+            db.execute("UPDATE posts SET first_seen_at = '2020-01-01T00:00:00.000Z'")
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("7 天没有新文章入库", result.stderr)
+
+    def test_5xx_outside_publish_window_is_reported(self):
+        os.utime(self.app / "dist/REVISION", (time.time() - 7200, time.time() - 7200))
+        self.write_log(5, -3600)
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("发布窗口外 5xx 5 条", result.stderr)
+
+    def test_5xx_inside_publish_window_is_tolerated(self):
+        os.utime(self.app / "dist/REVISION", (time.time(), time.time()))
+        self.write_log(6, -60)
+        result = self.run_watchdog()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_earlier_publish_moment_covers_its_5xx(self):
+        os.utime(self.app / "dist/REVISION", (time.time(), time.time()))
+        moment = int(time.time() - 6 * 3600)
+        (self.app / ".ops/publish-times").write_text(f"{moment}\n")
+        stamp = moment + 30
+        self.log.write_text(
+            "\n".join(
+                json.dumps({"ts": stamp, "status": 502, "request": {"uri": "/"}})
+                for _ in range(6)
+            )
+            + "\n"
+        )
+        result = self.run_watchdog()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_unreadable_access_log_is_reported(self):
+        self.log.chmod(0)
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("访问日志不可读", result.stderr)
+
+
+class PruneTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="boguan-prune-")
+        self.app = Path(self.temp.name)
+        self.releases = self.app / "releases"
+        self.releases.mkdir()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def add_release(self, name):
+        target = self.releases / name / "dist"
+        target.mkdir(parents=True)
+        (target / "REVISION").write_text(name + "\n")
+        return target
+
+    def run_prune(self, current, previous):
+        (self.app / "dist").unlink(missing_ok=True)
+        (self.app / "dist").symlink_to("releases/%s/dist" % current)
+        result = subprocess.run(
+            ["python3", str(OPS / "prune-releases.py"), str(self.app), "releases/%s/dist" % previous],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return {path.name for path in self.releases.iterdir()}
+
+    def test_previous_release_is_never_pruned(self):
+        for name in ["a", "c", "d"]:
+            self.add_release(name)
+        remaining = self.run_prune("d", "c")
+        self.assertEqual(remaining, {"a", "c", "d"})
+
+    def test_keeps_three_at_most(self):
+        for name in ["a", "b", "c", "d"]:
+            self.add_release(name)
+        remaining = self.run_prune("d", "c")
+        self.assertEqual(remaining, {"b", "c", "d"})
+
+
+class RepositoryHygieneTests(unittest.TestCase):
+    """公开仓库不得包含凭证与真实主机标识；历史提交不在此测试范围内。"""
+
+    PATTERNS = (
+        (r"BEGIN (?:RSA|OPENSSH|EC|DSA) " + "PRIVATE" + " KEY", "私钥块"),
+        (r"(?<![A-Z0-9])AKIA[0-9A-Z]{16}(?![A-Z0-9])", "AWS 访问密钥"),
+        (r"LTAI[0-9A-Za-z]{10,}", "阿里云访问密钥"),
+        (r"\bgh[pousr]_[A-Za-z0-9]{30,}\b", "GitHub 令牌"),
+        (r"\bxox[baprs]-[A-Za-z0-9-]{10,}", "Slack 令牌"),
+        (r"(?<![A-Za-z0-9])sk-[A-Za-z0-9]{32,}", "API 密钥"),
+        (r"(?<![A-Za-z0-9])iZ[0-9A-Za-z]{14,}Z(?![A-Za-z0-9])", "ECS 实例 ID"),
+        (r"password\s*[:=]\s*['\"]?[^\s'\"]{8,}", "明文密码"),
+    )
+    ALLOWED_IPV4 = {"127.0.0.1", "100.100.100.200", "255.255.255.255"}
+    DOC_IPV4 = ("192.0.2.", "198.51.100.", "203.0.113.")
+    SKIP = {"deploy/ops/test_ops.py", "bun.lock", "package-lock.json", "pnpm-lock.yaml"}
+    BINARY = (".png", ".jpg", ".jpeg", ".ico", ".webp", ".gz", ".db")
+
+    def test_tracked_files_have_no_secrets_or_public_hosts(self):
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True
+        )
+        if top.returncode != 0:
+            self.skipTest("不在 git 工作区")
+        root = Path(top.stdout.strip())
+        listing = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True)
+        problems = []
+        for raw in listing.stdout.split(b"\0"):
+            name = raw.decode()
+            if not name or name in self.SKIP or name.endswith(self.BINARY):
+                continue
+            try:
+                text = (root / name).read_text(encoding="utf-8")
+            except (UnicodeDecodeError, OSError):
+                continue
+            for pattern, label in self.PATTERNS:
+                for match in re.finditer(pattern, text):
+                    problems.append(f"{name}: {label} {match.group(0)[:14]}")
+            for match in re.finditer(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])", text):
+                address = match.group(0)
+                if address in self.ALLOWED_IPV4 or address.startswith(self.DOC_IPV4):
+                    continue
+                problems.append(f"{name}: 公网 IP {address}")
+        self.assertEqual(problems, [], "公开仓库不得包含凭证与主机标识：" + "; ".join(problems[:5]))
 
 
 if __name__ == "__main__":

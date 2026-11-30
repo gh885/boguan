@@ -54,6 +54,13 @@ ln -s src/node_modules "$OUT/node_modules"
 ln -s ../node_modules "$OUT/dist/node_modules"
 printf '%s\n' "$(git rev-parse HEAD)" > "$OUT/dist/REVISION"
 
+# 旧 HTML 仍会请求上一版哈希资源；切链前把上一版静态文件挂进新 release，避免缓存页面 404。
+if [[ -d $PREVIOUS/client/_astro ]]; then
+  mkdir -p "$OUT/dist/client/_astro"
+  cp -al "$PREVIOUS/client/_astro/." "$OUT/dist/client/_astro/" 2>/dev/null \
+    || cp -a "$PREVIOUS/client/_astro/." "$OUT/dist/client/_astro/"
+fi
+
 SWITCHED=1
 ln -sfn "$REL/dist" dist.new
 mv -Tf dist.new dist
@@ -62,19 +69,4 @@ wait_ready
 SWITCHED=0
 log "published and verified -> $OUT"
 
-python3 - "$APP" "$PREVIOUS" <<'PY'
-from pathlib import Path
-import shutil
-import sys
-root = Path(sys.argv[1])
-protected = {(root / 'dist').resolve(), (root / sys.argv[2]).resolve()}
-releases = sorted((root / 'releases').iterdir(), key=lambda p: p.name, reverse=True)
-kept = len(protected)
-for release in releases:
-    if not release.is_dir() or release.is_symlink() or release.resolve() in protected:
-        continue
-    if kept < 3:
-        kept += 1
-    else:
-        shutil.rmtree(release)
-PY
+python3 "$OPS_DIR/prune-releases.py" "$APP" "$PREVIOUS"
