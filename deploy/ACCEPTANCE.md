@@ -16,6 +16,10 @@
   规则 ID、私有 bucket 名与实例角色名，外部攻击方 IP 改为一般描述。CI 增加仓库卫生检查，拦截新提交中的
   凭证、公网 IP 与 ECS 实例 ID。早期提交仍含已脱敏的服务器 IP 与部署用户名；域名 DNS 本身可解析到该 IP，
   因此缓解手段放在仅公钥登录、禁用 root、fail2ban 与最小权限，而不做历史重写。
+- **仓库侧安全配置**（2026-11-30）：secret scanning 与 push protection 启用；Private vulnerability
+  reporting 开启并新增 `docs/SECURITY.md`；Actions 默认权限为 `contents: read`，所有 action 固定到
+  完整 SHA 并启用 `sha_pinning_required`；`main` 规则集为 squash-only、必需 check「检查与构建」、
+  禁 force push 与删除，无绕过主体。
 
 - **自动部署**：常规改动（`f75e10f` 页面修复、`2870609` 文档）经 GitHub Actions 自动上线并通过
   `deploy verified` 验证；验证时服务器源码与 `dist/REVISION` 均等于当时的 main HEAD（`45e391e`），
