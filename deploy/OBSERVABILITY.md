@@ -51,13 +51,13 @@
 
 ## 观测面与权限
 
-| 数据源       | 位置                                                        | 读取方式                                                    |
-| :----------- | :---------------------------------------------------------- | :---------------------------------------------------------- |
-| 访问日志     | `/var/log/caddy/boguan-access.json`（5 MiB × 5，保留 7 天） | `bootstrap.sh` 给 `xun` 加目录 ACL，文件本身 0644           |
-| 系统 journal | journald（整机配额）                                        | `xun` 属于 `adm` 与 `systemd-journal`                       |
-| 内核与 OOM   | `journalctl -k`                                             | 同上；`dmesg` 受 `kernel.dmesg_restrict` 限制，不作为探针   |
-| 服务单元日志 | `journalctl -u boguan-*`                                    | 单元以 `xun` 运行，无需额外权限                             |
-| SSH 防护     | `/var/log/fail2ban.log`                                     | `sudo` 读取；规则文件为 `deploy/fail2ban/boguan-sshd.local` |
+| 数据源       | 位置                                                        | 读取方式                                                      |
+| :----------- | :---------------------------------------------------------- | :------------------------------------------------------------ |
+| 访问日志     | `/var/log/caddy/boguan-access.json`（5 MiB × 5，保留 7 天） | `bootstrap.sh` 把 `xun` 加入 `caddy` 组；目录 0750、文件 0644 |
+| 系统 journal | journald（整机配额）                                        | `xun` 属于 `adm` 与 `systemd-journal`                         |
+| 内核与 OOM   | `journalctl -k`                                             | 同上；`dmesg` 受 `kernel.dmesg_restrict` 限制，不作为探针     |
+| 服务单元日志 | `journalctl -u boguan-*`                                    | 单元以 `xun` 运行，无需额外权限                               |
+| SSH 防护     | `/var/log/fail2ban.log`                                     | `sudo` 读取；规则文件为 `deploy/fail2ban/boguan-sshd.local`   |
 
 访问日志含 IP 与查询参数，只用于故障排查，不对公网开放，也不写入告警内容。
 
