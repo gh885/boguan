@@ -57,6 +57,20 @@
   EAFNOSUPPORT 为 0 条。
 - **应用恢复演练**（2026-11-26）：从压缩快照恢复数据库并旁路构建验证，562 条记录、FTS mysql 命中
   85 条，全程约 2 分 5 秒。演练复用了现有宿主机与包缓存，**不构成整机恢复验收，不作为 RTO 依据**。
+- **账号与权限分层**（2026-11-30）：运行面拆为 `boguan-web`（公网渲染、只读库）、`boguan-crawler`
+  （抓取写库、不持密钥）、`boguan-ops`（备份异地告警发布、持密钥与受限免密）与人工账号四个身份；
+  应用根迁到 `/srv/boguan-app`，运维脚本由 root 拥有、运维账号只读，免密白名单随单元改名重绑到
+  `boguan-ops`。生产实测：`boguan-crawl` → `boguan-release` 真跑一轮并 `published and verified`，
+  `dist/REVISION` 与 main 一致；反向断言通过（抓取账号读不到 `ops.env`、Web 碰不到正文、抓取账号不能写应用目录）。
+- **数据库共读组**（2026-11-30）：`boguan-data = { boguan-web, boguan-ops, 人工账号 }`，`data/` 与
+  `boguan.db*` 归 `boguan-crawler:boguan-data` 2750/0640，新建 WAL 由默认 ACL 继承；正文目录仍为
+  `boguan-crawler:boguan-ops` 0750。人工账号恢复只读查库，正文仍不可读。
+- **私有配置版本化**（2026-11-30）：`/etc` 纳入 etckeeper（`VCS=git`），apt 与 `etckeeper.timer` 自动提交；
+  `boguan/ops.env` 与 `ssh/ssh_host_*` 列入 `/etc/.git/info/exclude` 且不在索引内。
+- **部署密钥改登运维账号**（2026-11-30）：GitHub secret `BOGUAN_DEPLOY_USER` 改为 `boguan-ops`，
+  服务器侧 `authorized_keys` 以 `restrict` + 强制命令为边界，人工账号不再持有部署条目。
+- **云盘自动快照**（2026-11-30 决定）：不启用。回滚依赖 etckeeper 的 `/etc` 版本化、每日 SQLite 备份
+  与 OSS 异地副本；整盘级回退仍无覆盖，该缺口记录在此，不与「整机恢复」验收重复。
 
 ## 待完成
 
