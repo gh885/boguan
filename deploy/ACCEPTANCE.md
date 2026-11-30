@@ -4,6 +4,15 @@
 
 ## 已验收
 
+- **可观测性补强**（2026-11-30）：新增 `deploy/OBSERVABILITY.md` 与分层判据；watchdog 增加证书剩余天数、
+  7 天无新增入库、发布窗口外 5xx；publish 切链前保留上一版 `_astro`，旧缓存页面不再 404。
+  期间修复两个真 bug：prune 把保护集合算成 release 内部 `dist`，导致每次发布后只剩当前版本（现 `releases/` 保持 3 个）；
+  5xx 窗口只取 `dist/REVISION` mtime 导致当天多次发布误报，改为 `restart_web` 每次写入 `.ops/publish-times`。
+  启用后的首次误报真实触发了云监控告警（12:52），确认告警链路可用后随修复消除。
+- **部署账号权限收敛**（2026-11-30）：移除历史遗留的 `xun ALL=(ALL) NOPASSWD:ALL`，免密 sudo 只保留
+  `/etc/sudoers.d/boguan-xun` 白名单。移除后 `healthcheck.sh`、`publish.sh`（含 `restart_web`）与探活实测通过，
+  `sudo -n id` 按预期要求密码；`bootstrap.sh` 自此需要管理员密码。
+
 - **自动部署**：常规改动（`f75e10f` 页面修复、`2870609` 文档）经 GitHub Actions 自动上线并通过
   `deploy verified` 验证；验证时服务器源码与 `dist/REVISION` 均等于当时的 main HEAD（`45e391e`），
   此后运行版本以服务器 `dist/REVISION` 为准。依赖变更按设计走人工升级：`45e391e` 在 Actions
