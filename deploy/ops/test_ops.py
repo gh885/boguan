@@ -529,5 +529,44 @@ class WatchdogTests(unittest.TestCase):
         self.assertIn("访问日志不可读", result.stderr)
 
 
+class PruneTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="boguan-prune-")
+        self.app = Path(self.temp.name)
+        self.releases = self.app / "releases"
+        self.releases.mkdir()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def add_release(self, name):
+        target = self.releases / name / "dist"
+        target.mkdir(parents=True)
+        (target / "REVISION").write_text(name + "\n")
+        return target
+
+    def run_prune(self, current, previous):
+        (self.app / "dist").unlink(missing_ok=True)
+        (self.app / "dist").symlink_to("releases/%s/dist" % current)
+        result = subprocess.run(
+            ["python3", str(OPS / "prune-releases.py"), str(self.app), "releases/%s/dist" % previous],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return {path.name for path in self.releases.iterdir()}
+
+    def test_previous_release_is_never_pruned(self):
+        for name in ["a", "c", "d"]:
+            self.add_release(name)
+        remaining = self.run_prune("d", "c")
+        self.assertEqual(remaining, {"a", "c", "d"})
+
+    def test_keeps_three_at_most(self):
+        for name in ["a", "b", "c", "d"]:
+            self.add_release(name)
+        remaining = self.run_prune("d", "c")
+        self.assertEqual(remaining, {"b", "c", "d"})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
