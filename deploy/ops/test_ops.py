@@ -155,6 +155,17 @@ class OpsTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse((self.app / ".ops/probe-success").exists())
 
+    def test_restart_log_keeps_a_rolling_day(self):
+        stale = int(time.time() - 30 * 3600)
+        fresh = int(time.time() - 3600)
+        entries = "\n".join(str(stale + i) for i in range(30)) + f"\n{fresh}\n"
+        (self.app / ".ops/publish-times").write_text(entries)
+        result = self.run_script("publish.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        kept = [int(x) for x in (self.app / ".ops/publish-times").read_text().split()]
+        self.assertEqual(len(kept), 2)
+        self.assertIn(fresh, kept)
+
     def test_successful_publish_switches_and_keeps_previous(self):
         result = self.run_script("publish.sh")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

@@ -63,8 +63,10 @@ restart_web() {
 
 record_restart() {
   mkdir -p "$APP/.ops"
-  printf '%s\n' "$(date +%s)" >> "$APP/.ops/publish-times"
-  tail -n 20 "$APP/.ops/publish-times" > "$APP/.ops/publish-times.new"
+  local cutoff=$(( $(date +%s) - 86400 ))
+  { cat "$APP/.ops/publish-times" 2>/dev/null || true; printf '%s\n' "$(date +%s)"; } \
+    | awk -v cutoff="$cutoff" '$1 ~ /^[0-9]+$/ && $1 >= cutoff' \
+    | tail -n 200 >"$APP/.ops/publish-times.new"
   mv -f "$APP/.ops/publish-times.new" "$APP/.ops/publish-times"
 }
 
