@@ -142,8 +142,18 @@ class OpsTests(unittest.TestCase):
     def test_curl_failure_has_one_status_code_and_stays_failed(self):
         result = self.run_script("healthcheck.sh", scenario="curl-fails")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("home=000 search=000", result.stdout)
+        self.assertIn("home=000 list=000 search=000", result.stdout)
         self.assertNotIn("000000", result.stdout)
+
+    def test_healthy_probe_writes_heartbeat(self):
+        result = self.run_script("healthcheck.sh")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.app / ".ops/probe-success").is_file())
+
+    def test_failed_probe_does_not_write_heartbeat(self):
+        result = self.run_script("healthcheck.sh", scenario="search-fails")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.app / ".ops/probe-success").exists())
 
     def test_successful_publish_switches_and_keeps_previous(self):
         result = self.run_script("publish.sh")
@@ -484,6 +494,7 @@ class WatchdogTests(unittest.TestCase):
                 """
             )
         self.stamp_new()
+        (self.app / ".ops/probe-success").write_text("now\n")
 
     def tearDown(self):
         self.temp.cleanup()
@@ -498,9 +509,11 @@ class WatchdogTests(unittest.TestCase):
             db.execute("INSERT INTO crawl_jobs VALUES(1, 'ok', ?)", (recent,))
             db.execute("INSERT INTO sources VALUES('demo', 1, ?, NULL)", (recent,))
 
-    def run_watchdog(self):
-        env = dict(os.environ, BOGUAN_APP=str(self.app), BOGUAN_BACKUP_DIR=str(self.backups),
-                   BOGUAN_ACCESS_LOG=str(self.log), BOGUAN_PUBLIC_URL="http://127.0.0.1:9")
+    def run_watchdog(self, app=None, extra=None):
+        env = dict(os.environ, BOGUAN_APP=str(app or self.app), BOGUAN_BACKUP_DIR=str(self.backups),
+                   BOGUAN_ACCESS_LOG=str(self.log), BOGUAN_PUBLIC_URL="http://127.0.0.1:9",
+                   BOGUAN_DISK_FREE_MB="0", BOGUAN_DISK_USED_PCT="100")
+        env.update(extra or {})
         env.pop("BOGUAN_OSS_BUCKET", None)
         return subprocess.run(["python3", str(OPS / "watchdog.py")], env=env,
                               capture_output=True, text=True, timeout=30)
@@ -550,10 +563,36 @@ class WatchdogTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_unreadable_access_log_is_reported(self):
-        self.log.chmod(0)
+        self.log.unlink()
+        self.log.mkdir()
         result = self.run_watchdog()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("访问日志不可读", result.stderr)
+
+    def test_stale_probe_heartbeat_is_reported(self):
+        beat = self.app / ".ops/probe-success"
+        old = time.time() - 3 * 3600
+        os.utime(beat, (old, old))
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("没有成功记录", result.stderr)
+
+    def test_missing_probe_heartbeat_is_reported(self):
+        (self.app / ".ops/probe-success").unlink()
+        result = self.run_watchdog()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("探活心跳缺失", result.stderr)
+
+    def test_low_disk_is_reported(self):
+        result = self.run_watchdog(extra={"BOGUAN_DISK_FREE_MB": str(10**9)})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("磁盘空间不足", result.stderr)
+
+    def test_unusable_app_path_reports_configuration_not_traceback(self):
+        result = self.run_watchdog(app=self.root / "missing")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("应用路径不可用", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
 
 class PruneTests(unittest.TestCase):

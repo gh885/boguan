@@ -10,18 +10,19 @@ if ! flock -n 9; then
   exit 0
 fi
 
-if probe_all; then exit 0; fi
+if probe_all; then mark_healthy; exit 0; fi
 
 if probe_site "$LOCAL_URL"; then
-  log '本地首页与搜索正常，重启 Caddy 后复查'
+  log '本地首页、列表与搜索正常，重启 Caddy 后复查'
   sudo -n /usr/bin/systemctl restart caddy
 else
-  log '本地首页或搜索异常，重启 Web 后复查'
+  log '本地首页、列表或搜索异常，重启 Web 后复查'
   restart_web
 fi
 sleep "${BOGUAN_READY_DELAY:-3}"
 if probe_all; then
-  log 'recovered: 本地与公网首页、搜索均正常'
+  mark_healthy
+  log 'recovered: 本地与公网首页、列表、搜索均正常'
   exit 0
 fi
 
@@ -30,7 +31,8 @@ if probe_site "$LOCAL_URL"; then
   sudo -n /usr/bin/systemctl restart caddy
   sleep "${BOGUAN_READY_DELAY:-3}"
   if probe_all; then
-    log 'recovered: 本地与公网首页、搜索均正常'
+    mark_healthy
+    log 'recovered: 本地与公网首页、列表、搜索均正常'
     exit 0
   fi
 fi

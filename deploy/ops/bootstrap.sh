@@ -95,6 +95,9 @@ HUMAN_USER=$(stat -c %U "$APP")
 for group in adm systemd-journal caddy; do
   sudo usermod -aG "$group" "$HUMAN_USER" || true
 done
+# 访问日志属 caddy 组，watchdog 的 5xx 判据以运维账号读取；缺组成员会让该判据
+# 每小时都因 EACCES 失败，变成只看得到登不进去的监测。
+sudo usermod -aG caddy boguan-ops
 
 cd "$APP"
 # 应用源码与依赖：运维账号按组写（发布要落 releases 与检出），抓取与 Web 只读。
@@ -152,5 +155,8 @@ sudo systemctl enable --now boguan-health.timer boguan-backup.timer boguan-crawl
 sudo systemctl reset-failed boguan-web
 sudo systemctl restart boguan-web
 bash -c 'source /opt/boguan/ops/lib.sh; wait_ready'
+# 立即跑一轮探针：写入心跳，否则 watchdog 在首次心跳前会报「心跳缺失」。
+sudo systemctl start boguan-health.service \
+  || echo '探针首轮失败，见 journalctl -u boguan-health' >&2
 systemctl list-timers 'boguan-*' --no-pager
 echo '基础服务已安装；异地备份、通知与外部探测的验收步骤见 deploy/README.md'

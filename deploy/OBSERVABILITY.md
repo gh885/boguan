@@ -14,21 +14,22 @@
 
 ## 分层卡
 
-| 层      | 探针                                                                                                                          | 判据                                                | 基线（2026-11-30）                                               |
-| :------ | :---------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------- | :--------------------------------------------------------------- |
-| L0 主机 | `uptime`、`free -m`、`df -h /`、`df -i /`                                                                                     | load < 核数；磁盘 < 80%；inode < 80%                | load 0.03；内存 570/1612 MiB；磁盘 34%；inode 8%                 |
-| L0 时钟 | `timedatectl`                                                                                                                 | `synchronized: yes`                                 | 已同步，NTP active                                               |
-| L1 证书 | `openssl s_client -connect boguan.org.cn:443 -servername boguan.org.cn`                                                       | 剩余 > 14 天                                        | 到期 2027-02-24                                                  |
-| L1 延迟 | `curl -w 'dns=%{time_namelookup} conn=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}'` | 各段无膨胀；TTFB < 200 ms                           | home TTFB 48 ms；search 71 ms；本地 search 15 ms                 |
-| L2 进程 | `systemctl show boguan-web -p NRestarts -p MemoryCurrent -p MemoryPeak`                                                       | 重启 0；峰值 < MemoryMax                            | 重启 0；120 MiB，峰值 128 MiB / 512 MiB                          |
-| L3 应用 | Caddy 日志按状态码与分位统计                                                                                                  | 窗口外 5xx ≈ 0；p99 < 200 ms                        | 24 h 3855 req；p50 5.8 ms、p95 27.4 ms、p99 51.4 ms、max 1049 ms |
-| L3 流量 | 日志按 UA 分类                                                                                                                | 非人类流量有记录即可                                | bot 851、curl 345（约 31%）                                      |
-| L4 数据 | `sqlite3 data/boguan.db 'pragma quick_check'`、`posts`/`posts_fts` 计数                                                       | ok；FTS 行数 = posts                                | ok；2257 / 2257；`mysql` 命中 103                                |
-| L4 空间 | `pragma page_count`、`pragma freelist_count`、WAL 大小                                                                        | 空页 < 30%；WAL 不持续增长                          | 2217 页，空 420；WAL 4.2 MiB                                     |
-| L5 调度 | `systemctl list-timers 'boguan-*' --all`、`systemctl show -p Result`                                                          | 全部 success、next 正常                             | 5 个 timer 全 success                                            |
-| L6 自愈 | `journalctl -u boguan-health --since today`                                                                                   | 有 `probe ... home=200 search=200`；无 `STILL DOWN` | 近 30 h 全 200                                                   |
-| L6 防护 | `fail2ban-client status sshd`                                                                                                 | jail 有 `Found` 记录                                | 11-29/11-30 有 Found                                             |
-| L7 版本 | `cat dist/REVISION` 与 `git rev-parse HEAD`                                                                                   | 相等                                                | `aceb13a` = `aceb13a`                                            |
+| 层      | 探针                                                                                                                          | 判据                                                         | 基线（2026-11-30）                                               |
+| :------ | :---------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------- | :--------------------------------------------------------------- |
+| L0 主机 | `uptime`、`free -m`、`df -h /`、`df -i /`                                                                                     | load < 核数；磁盘 < 80%；inode < 80%                         | load 0.03；内存 570/1612 MiB；磁盘 34%；inode 8%                 |
+| L0 时钟 | `timedatectl`                                                                                                                 | `synchronized: yes`                                          | 已同步，NTP active                                               |
+| L1 证书 | `openssl s_client -connect boguan.org.cn:443 -servername boguan.org.cn`                                                       | 剩余 > 14 天                                                 | 到期 2027-02-24                                                  |
+| L1 延迟 | `curl -w 'dns=%{time_namelookup} conn=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer} total=%{time_total}'` | 各段无膨胀；TTFB < 200 ms                                    | home TTFB 48 ms；search 71 ms；本地 search 15 ms                 |
+| L2 进程 | `systemctl show boguan-web -p NRestarts -p MemoryCurrent -p MemoryPeak`                                                       | 重启 0；峰值 < MemoryMax                                     | 重启 0；120 MiB，峰值 128 MiB / 512 MiB                          |
+| L3 应用 | Caddy 日志按状态码与分位统计                                                                                                  | 窗口外 5xx ≈ 0；p99 < 200 ms                                 | 24 h 3855 req；p50 5.8 ms、p95 27.4 ms、p99 51.4 ms、max 1049 ms |
+| L3 流量 | 日志按 UA 分类                                                                                                                | 非人类流量有记录即可                                         | bot 851、curl 345（约 31%）                                      |
+| L4 数据 | `sqlite3 data/boguan.db 'pragma quick_check'`、`posts`/`posts_fts` 计数                                                       | ok；FTS 行数 = posts                                         | ok；2257 / 2257；`mysql` 命中 103                                |
+| L4 空间 | `pragma page_count`、`pragma freelist_count`、WAL 大小                                                                        | 空页 < 30%；WAL 不持续增长                                   | 2217 页，空 420；WAL 4.2 MiB                                     |
+| L5 调度 | `systemctl list-timers 'boguan-*' --all`、`systemctl show -p Result`                                                          | 全部 success、next 正常                                      | 5 个 timer 全 success                                            |
+| L6 自愈 | `journalctl -u boguan-health --since today`                                                                                   | 有 `probe ... home=200 list=200 search=200`；无 `STILL DOWN` | 近 30 h 全 200                                                   |
+| L6 探针 | `stat -c %y .ops/probe-success`、`journalctl -u boguan-watchdog`                                                              | 心跳 < 20 分钟；无「探活…没有成功记录」                      | 心跳随探针每 5 分钟刷新                                          |
+| L6 防护 | `fail2ban-client status sshd`                                                                                                 | jail 有 `Found` 记录                                         | 11-29/11-30 有 Found                                             |
+| L7 版本 | `cat dist/REVISION` 与 `git rev-parse HEAD`                                                                                   | 相等                                                         | `aceb13a` = `aceb13a`                                            |
 
 ## 判读规则
 
@@ -40,6 +41,8 @@
 4. **假红：分页/列表口径。** 可见性口径是 `is_visible = 1 and duplicate_of_id is null`，不是 `hidden_reason is null`。2026 年 139 篇 = 7 页，`/year/2026/page/8/` 的 404 是正确行为。
 5. **假绿：管道存活 ≠ 内容产出。** 批次 `ok`、0 新增、8 个源都跑过，看板仍全绿。抓取健康必须同时看「最近 36 h 有成功批次」与「最近 7 天有新增入库」（`watchdog.py` 已纳入）。
 6. **假绿：告警通道。** 平台返回 200 只代表事件被接收，不代表接收人收到；验收以接收人确认为准。
+7. **假绿：探针停了仍全绿。** timer 的 `success` 只说明「上次跑完没报错」，不说明探针在工作。探针成功时写 `.ops/probe-success`，`watchdog` 超过 20 分钟没见到心跳即报「探活…没有成功记录」。2026-11-30 18:29–20:24 两个单元因 `BOGUAN_APP` 指向旧路径而失效，就是这一类。
+8. **假红：访问日志权限。** 5xx 判据要求 `boguan-ops` 在 `caddy` 组。缺组成员时 `watchdog` 每小时都报「访问日志不可读」；由 `bootstrap.sh` 负责加入，改组成员必须在服务器上重跑一次才生效。
 
 ## 5xx 基线
 
@@ -51,13 +54,13 @@
 
 ## 观测面与权限
 
-| 数据源       | 位置                                                        | 读取方式                                                      |
-| :----------- | :---------------------------------------------------------- | :------------------------------------------------------------ |
-| 访问日志     | `/var/log/caddy/boguan-access.json`（5 MiB × 5，保留 7 天） | `bootstrap.sh` 把 `xun` 加入 `caddy` 组；目录 0750、文件 0644 |
-| 系统 journal | journald（整机配额）                                        | `xun` 属于 `adm` 与 `systemd-journal`                         |
-| 内核与 OOM   | `journalctl -k`                                             | 同上；`dmesg` 受 `kernel.dmesg_restrict` 限制，不作为探针     |
-| 服务单元日志 | `journalctl -u boguan-*`                                    | 单元以 `xun` 运行，无需额外权限                               |
-| SSH 防护     | `/var/log/fail2ban.log`                                     | `sudo` 读取；规则文件为 `deploy/fail2ban/boguan-sshd.local`   |
+| 数据源       | 位置                                                        | 读取方式                                                                       |
+| :----------- | :---------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| 访问日志     | `/var/log/caddy/boguan-access.json`（5 MiB × 5，保留 7 天） | `bootstrap.sh` 把人工账号与 `boguan-ops` 加入 `caddy` 组；目录 0750、文件 0644 |
+| 系统 journal | journald（整机配额）                                        | `xun` 属于 `adm` 与 `systemd-journal`                                          |
+| 内核与 OOM   | `journalctl -k`                                             | 同上；`dmesg` 受 `kernel.dmesg_restrict` 限制，不作为探针                      |
+| 服务单元日志 | `journalctl -u boguan-*`                                    | 单元以 `xun` 运行，无需额外权限                                                |
+| SSH 防护     | `/var/log/fail2ban.log`                                     | `sudo` 读取；规则文件为 `deploy/fail2ban/boguan-sshd.local`                    |
 
 访问日志含 IP 与查询参数，只用于故障排查，不对公网开放，也不写入告警内容。
 

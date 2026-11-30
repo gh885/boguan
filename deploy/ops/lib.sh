@@ -5,7 +5,9 @@ APP=${BOGUAN_APP:-/srv/boguan-app}
 export CRAWL_STATE=${BOGUAN_CRAWL_STATE:-/var/lib/boguan-crawler/last-crawl}
 PUBLIC_URL=${BOGUAN_PUBLIC_URL:-https://boguan.org.cn}
 LOCAL_URL=${BOGUAN_LOCAL_URL:-http://127.0.0.1:4321}
+LIST_PATH=${BOGUAN_LIST_PATH:-/companies}
 SEARCH_PATH='/search?q=MySQL'
+HEARTBEAT=${BOGUAN_PROBE_HEARTBEAT:-$APP/.ops/probe-success}
 export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
 
 log() { echo "[$(date -Is)] $*"; }
@@ -21,11 +23,17 @@ http_code() {
 }
 
 probe_site() {
-  local base=$1 home search
+  local base=$1 home list search
   home=$(http_code "${base%/}/")
+  list=$(http_code "${base%/}$LIST_PATH")
   search=$(http_code "${base%/}$SEARCH_PATH")
-  log "probe $base home=$home search=$search"
-  [[ $home == 200 && $search == 200 ]]
+  log "probe $base home=$home list=$list search=$search"
+  [[ $home == 200 && $list == 200 && $search == 200 ]]
+}
+
+mark_healthy() {
+  printf '%s\n' "$(date -Is)" >"$HEARTBEAT" 2>/dev/null \
+    || log "无法写入探活心跳 $HEARTBEAT"
 }
 
 probe_all() {
