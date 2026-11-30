@@ -166,9 +166,9 @@ ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路
 当前采用云监控自定义事件，沿用阿里云现有的“报警”联系人组。服务器设置：
 
 ```ini
-BOGUAN_CMS_GROUP_ID=247878023
+BOGUAN_CMS_GROUP_ID=<报警联系人组 ID>
 BOGUAN_CMS_REGION=cn-beijing
-BOGUAN_RAM_ROLE=boguan-ops
+BOGUAN_RAM_ROLE=<实例角色名>
 ```
 
 在 `/home/<部署用户名>/ops-python` 创建 Python 虚拟环境，并安装锁定的直接依赖：
@@ -205,15 +205,15 @@ GitHub Actions 外部探测需要工作流合并到默认分支，并在仓库 W
 
 ## 异地备份
 
-1. 当前 bucket `boguan-backups-20261126` 为北京地域、私有标准存储、本地冗余、阻止公共访问、
+1. 当前 bucket（私有，名称见服务器 `/etc/boguan/ops.env`）为北京地域、私有标准存储、本地冗余、阻止公共访问、
    OSS 托管 AES256 加密；`boguan-backups/` 最后修改 30 天后删除，生命周期规则已启用。
    未开启版本控制；即使不给删除权限，角色仍能覆盖同名备份。同地域副本不提供跨地域灾难保护。
-2. ECS 绑定 `boguan-ops` 实例角色，只允许备份前缀读写和 `cms:PutCustomEvent`；不用主账号 AK。
+2. ECS 绑定实例角色，只允许备份前缀读写和 `cms:PutCustomEvent`；不用主账号 AK。
 3. 安装官方 ossutil v2（当前实测 2.4.1），复制无长期密钥的实例角色配置，再设置 bucket：
 
 ```bash
 sudo install -m 640 -o root -g <部署用户组> deploy/ossutilconfig.example /etc/boguan/ossutilconfig
-# /etc/boguan/ops.env：BOGUAN_OSS_BUCKET=boguan-backups-20261126
+# /etc/boguan/ops.env：BOGUAN_OSS_BUCKET=<私有 bucket>
 ```
 
 实例角色 provider 的配置值为 `Ali-EcsRamRole`；北京内网 endpoint 只适用于同地域 ECS。
