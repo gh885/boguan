@@ -48,18 +48,19 @@ GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完�
 
 ## 目录与权限
 
-| 路径                            | 用途                                                                   |
-| :------------------------------ | :--------------------------------------------------------------------- |
-| `/home/<部署用户名>/boguan`     | 仓库、依赖、数据库；管理员/抓取账号维护                                |
-| `releases/<时间戳>-<随机值>/`   | 独立构建产物及 `REVISION`，保留三个版本                                |
-| `dist`                          | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱） |
-| `.ops`                          | 发布锁、通知节流与异地备份成功时间；0700                               |
-| `/home/<部署用户名>/backups`    | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                        |
-| `/home/<部署用户名>/ops`        | 从当前仓库安装的运维脚本                                               |
-| `/etc/boguan/ops.env`           | 私有配置，root:<部署用户组> 0640，不进 Git                             |
-| `/etc/boguan/ossutilconfig`     | OSS 实例角色配置，无长期密钥，root:<部署用户组> 0640                   |
-| `/home/<部署用户名>/ops-python` | 云监控官方 Python SDK 的独立虚拟环境                                   |
-| `/srv/boguan`                   | systemd 给 Web 的只读 bind 视图，不是第二份代码                        |
+| 路径                                     | 用途                                                                   |
+| :--------------------------------------- | :--------------------------------------------------------------------- |
+| `/home/<部署用户名>/boguan`              | 仓库、依赖、数据库；管理员/抓取账号维护                                |
+| `releases/<时间戳>-<随机值>/`            | 独立构建产物及 `REVISION`，保留三个版本                                |
+| `dist`                                   | 指向当前 release 的**相对**软链（绝对路径进不了 systemd 的 bind 沙箱） |
+| `.ops`                                   | 发布锁、通知节流与异地备份成功时间；0700                               |
+| `/home/<部署用户名>/backups`             | SQLite 压缩快照及 SHA256，保留 14 份；文件 0600                        |
+| `/home/<部署用户名>/ops`                 | 从当前仓库安装的运维脚本                                               |
+| `/etc/boguan/ops.env`                    | 私有配置，root:<部署用户组> 0640，不进 Git                             |
+| `/etc/boguan/ossutilconfig`              | OSS 实例角色配置，无长期密钥，root:<部署用户组> 0640                   |
+| `/etc/fail2ban/jail.d/boguan-sshd.local` | SSH 防护规则，显式对齐 `ssh.service`                                   |
+| `/home/<部署用户名>/ops-python`          | 云监控官方 Python SDK 的独立虚拟环境                                   |
+| `/srv/boguan`                            | systemd 给 Web 的只读 bind 视图，不是第二份代码                        |
 
 发布产物运行在 `$APP/releases/` 下，依赖从仓库根的 `node_modules` 解析（`bunfig.toml` 用 `hoisted` linker，否则原生模块 `@node-rs/jieba` 只落在 `apps/web/node_modules`，release 目录解析不到）。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
 
@@ -144,14 +145,14 @@ ECS 到 GitHub 的 Git 拉取已实测不稳定，因此部署不依赖该链路
 
 时间以服务器 `Asia/Shanghai` 为准。
 
-| 调度                        | 单元              | 行为                                                                        |
-| :-------------------------- | :---------------- | :-------------------------------------------------------------------------- |
-| 每 5 分钟                   | `boguan-health`   | 本地 + 公网首页和搜索；本地故障重启 Web，边缘故障重启 Caddy；全部恢复才成功 |
-| 每天 03:30                  | `boguan-backup`   | SQLite 在线快照、完整性/外键/FTS 校验、gzip + SHA256                        |
-| 每天 03:45                  | `boguan-offsite`  | 最新快照上传 OSS，再下载、校验并恢复验证                                    |
-| 每天 04:30，最多抖动 5 分钟 | `boguan-daily`    | 抓取、对账清理、完整性检查、构建、切换、HTTP 校验                           |
-| 每小时                      | `boguan-watchdog` | 磁盘低于 2 GiB/使用超过 85%、备份/抓取超过 36 小时、源被阻止等异常          |
-| 每小时第 7/22/37/52 分钟    | GitHub Actions    | ECS 之外请求 HTTPS 首页和搜索，失败记录为工作流失败                         |
+| 调度                        | 单元              | 行为                                                                                                             |
+| :-------------------------- | :---------------- | :--------------------------------------------------------------------------------------------------------------- |
+| 每 5 分钟                   | `boguan-health`   | 本地 + 公网首页和搜索；本地故障重启 Web，边缘故障重启 Caddy；全部恢复才成功                                      |
+| 每天 03:30                  | `boguan-backup`   | SQLite 在线快照、完整性/外键/FTS 校验、gzip + SHA256                                                             |
+| 每天 03:45                  | `boguan-offsite`  | 最新快照上传 OSS，再下载、校验并恢复验证                                                                         |
+| 每天 04:30，最多抖动 5 分钟 | `boguan-daily`    | 抓取、对账清理、完整性检查、构建、切换、HTTP 校验                                                                |
+| 每小时                      | `boguan-watchdog` | 磁盘低于 2 GiB/使用超过 85%、备份/抓取超过 36 小时、源被阻止、证书剩余不足 14 天、7 天无新增入库、发布窗口外 5xx |
+| 每小时第 7/22/37/52 分钟    | GitHub Actions    | ECS 之外请求 HTTPS 首页和搜索，失败记录为工作流失败                                                              |
 
 源站失败允许发布已有数据，但每日任务最终非零退出；数据库异常或构建失败不切换。
 切换后本地与公网首页、搜索任一未通过，自动恢复上一软链、重启并再次验证；本次发布仍记失败。
@@ -276,9 +277,13 @@ systemctl --failed
 systemctl list-timers 'boguan-*' --all
 journalctl -u boguan-health -u boguan-daily -u boguan-backup --since today
 journalctl -u boguan-watchdog -u 'boguan-alert@*' --since today
+journalctl -k --since today | grep -i oom
+sudo fail2ban-client status sshd
 shellcheck -x -P deploy/ops deploy/ops/*.sh
 python3 deploy/ops/test_ops.py
 ```
+
+分层判据、假红/假绿口径与 5xx 发布窗口基线见 [可观测性](OBSERVABILITY.md)。
 
 测试在临时目录模拟 HTTP、重启、构建和回滚，不对线上故障注入。CI 同时执行 ShellCheck、运维回归、
 原有类型/文案/单元测试、fixture 构建，任一失败则 required check 失败。
