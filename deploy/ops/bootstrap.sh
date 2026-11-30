@@ -36,6 +36,13 @@ ensure_system_user boguan-ops "$OPS_HOME"
 sudo usermod -s /bin/bash boguan-ops
 sudo install -d -m 0750 -o boguan-ops -g boguan-ops "$OPS_HOME"
 
+# 数据库需要三方共读：Web 只读、运维只读（备份与校验）、人工只读（排查）。
+# 用共享组表达，避免给每个数据库文件逐个补 ACL——新建的 WAL 会漏。
+sudo groupadd --system boguan-data 2>/dev/null || true
+for member in boguan-web boguan-ops "$(stat -c %U "$APP")"; do
+  sudo usermod -aG boguan-data "$member"
+done
+
 sudo install -d -m 2750 -o root -g boguan-ops /etc/boguan
 sudo install -d -m 0750 -o boguan-crawler -g boguan-ops "$CRAWL_HOME"
 sudo install -d -m 0700 -o boguan-ops -g boguan-ops "$BACKUP_DIR"
@@ -101,10 +108,11 @@ sudo chown -R boguan-crawler:boguan-crawler "$DATA"
 sudo chgrp boguan-crawler "$DATA"
 sudo chmod 2750 "$DATA"
 sudo setfacl -b "$DATA"
-sudo setfacl -m g:boguan-web:r-x -m g:boguan-ops:r-x \
+sudo chgrp boguan-data "$DATA"
+sudo setfacl -m g:boguan-data:r-x \
   -m d:u::rw- -m d:g::r-- -m d:m::r-- -m d:o::--- \
-  -m d:g:boguan-web:r-- -m d:g:boguan-ops:r-- "$DATA"
-sudo chgrp boguan-web "$DATA"/boguan.db* 2>/dev/null || true
+  -m d:g:boguan-data:r-- "$DATA"
+sudo chgrp boguan-data "$DATA"/boguan.db* 2>/dev/null || true
 sudo chmod 0640 "$DATA"/boguan.db* 2>/dev/null || true
 sudo chown -R boguan-crawler:boguan-ops "$DATA/bodies"
 sudo chmod 0750 "$DATA/bodies"
