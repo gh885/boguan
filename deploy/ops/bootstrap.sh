@@ -36,6 +36,13 @@ ensure_system_user boguan-ops "$OPS_HOME"
 sudo usermod -s /bin/bash boguan-ops
 sudo install -d -m 0750 -o boguan-ops -g boguan-ops "$OPS_HOME"
 
+# 应用目录属主是人工账号，运维账号在它上面执行 git 会被 dubious-ownership 拒绝；
+# 显式把该路径加入运维账号的 safe.directory，作用域只到这个仓库。
+GITCONFIG=$(mktemp)
+printf '[safe]\n\tdirectory = %s\n' "$APP" > "$GITCONFIG"
+sudo install -m 0640 -o boguan-ops -g boguan-ops "$GITCONFIG" "$OPS_HOME/.gitconfig"
+rm -f "$GITCONFIG"
+
 # 数据库需要三方共读：Web 只读、运维只读（备份与校验）、人工只读（排查）。
 # 用共享组表达，避免给每个数据库文件逐个补 ACL——新建的 WAL 会漏。
 sudo groupadd --system boguan-data 2>/dev/null || true
