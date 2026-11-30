@@ -50,7 +50,9 @@
 
 2026-11-29 23:38、23:40 与 2026-11-30 04:36 的三次发布共 6 条，24 h 占比 0.16%。
 
-判读：与任一 Web 重启时刻（`restart_web` 写入 `.ops/publish-times`，回退到 `dist/REVISION` 的 mtime）相差 20 分钟以内的 5xx 记为发布噪声；窗口外 24 h 累计 ≥ 5 条必须排查。`watchdog.py` 按此规则分组，不再要求人工复算。
+判读：与任一 Web 重启时刻（`restart_web` 写入 `.ops/publish-times`，或 `systemctl show boguan-web -p ExecMainStartTimestamp`，回退到 `dist/REVISION` 的 mtime）相差 20 分钟以内的 5xx 记为发布噪声；窗口外 24 h 累计 ≥ 5 条必须排查。`watchdog.py` 按此规则分组，不再要求人工复算。
+
+以 systemd 的启动时刻作为锚点，人工 `systemctl restart` 与 `bootstrap.sh` 的重启也能自动归入窗口，不必依赖调用方记得写 `publish-times`。2026-11-30 21:41 的 bootstrap 重启曾因此被算作窗口外 5xx。
 
 ## 观测面与权限
 

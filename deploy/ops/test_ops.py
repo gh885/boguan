@@ -547,6 +547,38 @@ class WatchdogTests(unittest.TestCase):
         result = self.run_watchdog()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def fake_systemctl(self, moment):
+        bindir = self.root / "bin"
+        bindir.mkdir(exist_ok=True)
+        fake = bindir / "systemctl"
+        fake.write_text("#!/bin/sh\nprintf 'ExecMainStartTimestamp=@%s\\n' " + str(moment))
+        fake.chmod(0o755)
+        return {"PATH": f"{bindir}:{os.environ['PATH']}"}
+
+    def write_log_at(self, stamp, count):
+        self.log.write_text(
+            "\n".join(
+                json.dumps({"ts": stamp, "status": 502, "request": {"uri": "/"}})
+                for _ in range(count)
+            )
+            + "\n"
+        )
+
+    def test_web_restart_covers_its_5xx_without_recorded_publish(self):
+        moment = int(time.time() - 3600)
+        os.utime(self.app / "dist/REVISION", (moment - 7200, moment - 7200))
+        self.write_log_at(moment + 30, 6)
+        result = self.run_watchdog(extra=self.fake_systemctl(moment))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_5xx_away_from_web_restart_is_reported(self):
+        moment = int(time.time() - 3600)
+        os.utime(self.app / "dist/REVISION", (moment - 7200, moment - 7200))
+        self.write_log_at(moment + 30, 6)
+        result = self.run_watchdog(extra=self.fake_systemctl(moment - 7200))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("发布窗口外 5xx 6 条", result.stderr)
+
     def test_earlier_publish_moment_covers_its_5xx(self):
         os.utime(self.app / "dist/REVISION", (time.time(), time.time()))
         moment = int(time.time() - 6 * 3600)
