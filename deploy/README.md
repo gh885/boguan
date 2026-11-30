@@ -309,6 +309,18 @@ shellcheck -x -P deploy/ops deploy/ops/*.sh
 python3 deploy/ops/test_ops.py
 ```
 
+## 系统配置的版本化
+
+`/etc` 由 etckeeper 纳入 Git（`VCS="git"`）：apt 操作与 `etckeeper.timer` 运行时自动提交，改过的 `sshd_config`、`ufw` 规则、systemd 单元都能 diff 与回滚。`boguan/ops.env` 与 `ssh/ssh_host_*` 写进 `/etc/.git/info/exclude`，私有凭证不进版本库。
+
+```bash
+git -C /etc log --oneline -5
+git -C /etc diff HEAD -- ufw/user.rules
+sudo etckeeper commit "描述这次改动"
+```
+
+回滚单个文件：`git -C /etc checkout <提交> -- <路径>`。字面意义上的整盘回退仍依赖云盘快照，本仓库不代替它。
+
 分层判据、假红/假绿口径与 5xx 发布窗口基线见 [可观测性](OBSERVABILITY.md)。
 
 测试在临时目录模拟 HTTP、重启、构建和回滚，不对线上故障注入。CI 同时执行 ShellCheck、运维回归、
