@@ -54,6 +54,14 @@
 
 以 systemd 的启动时刻作为锚点，人工 `systemctl restart` 与 `bootstrap.sh` 的重启也能自动归入窗口，不必依赖调用方记得写 `publish-times`。2026-11-30 21:41 的 bootstrap 重启曾因此被算作窗口外 5xx。
 
+`publish-times` 保留 24 小时内的重启时刻（上限 200 条），按时间窗而非条数裁剪：按条数裁剪会在重启密集的故障期丢掉最早的锚点，把同一次事故的 5xx 误分成两段。
+
+### 2026-11-30 18:29–18:50 真实中断（第一起窗口外 5xx）
+
+单元 `ExecStart` 仍指向迁移前的 `/srv/boguan/dist/server/entry.mjs`，重启后 `MODULE_NOT_FOUND` 退出，`Restart=on-failure` 重试 5 次后触发 `StartLimitBurst`，不再重启。同期 `boguan-health` 与 `boguan-watchdog` 因 `BOGUAN_APP` 同样指向旧路径而失效，**观测与被观测对象被同一个配置变量同时打开**，故障靠人工发现并在 18:50:23 用临时脚本恢复。
+
+期间共 21 条窗口外 5xx（18:28–18:47）。教训：迁移路径时，单元 `ExecStart`、探针 `BOGUAN_APP`、备份与数据路径不要共享同一个变量；探针必须能在主服务完全不启动时仍然工作。
+
 ## 观测面与权限
 
 | 数据源       | 位置                                                        | 读取方式                                                                       |
