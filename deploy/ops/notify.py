@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """systemd OnFailure 通知；显式使用 IMDSv2 实例角色上报云监控自定义事件，不记录凭证。
 
-启动时切换到 /home/xun/ops-python 的官方 SDK 虚拟环境；缺失时用当前解释器明确失败。
+启动时切换到 /opt/boguan/ops-python 的官方 SDK 虚拟环境；缺失时用当前解释器明确失败。
 """
 import datetime
 import json
@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 
-VENV_PYTHON = Path("/home/xun/ops-python/bin/python")
+VENV_PYTHON = Path("/opt/boguan/ops-python/bin/python")
 
 
 def publish_cloudmonitor(unit: str, message: str) -> None:
@@ -58,7 +58,7 @@ def main() -> None:
     unit = sys.argv[1] if len(sys.argv) == 2 else "boguan-unknown.service"
     if not re.fullmatch(r"boguan-[a-zA-Z0-9@_.-]+", unit):
         sys.exit("非法 unit 名称")
-    state = Path(os.environ.get("BOGUAN_APP", "/home/xun/boguan")) / ".ops" / "alerts"
+    state = Path(os.environ.get("BOGUAN_APP", "/srv/boguan-app")) / ".ops" / "alerts"
     state.mkdir(parents=True, exist_ok=True, mode=0o700)
     marker = state / unit
     if marker.exists() and time.time() - marker.stat().st_mtime < 3600:

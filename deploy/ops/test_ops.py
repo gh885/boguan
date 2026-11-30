@@ -85,6 +85,7 @@ class OpsTests(unittest.TestCase):
         self.mocks = self.root / "mocks.sh"
         self.mocks.write_text(MOCKS)
         self.env = dict(os.environ, BOGUAN_APP=str(self.app), BASH_ENV=str(self.mocks),
+                        BOGUAN_CRAWL_STATE=str(self.app / ".ops/last-crawl"),
                         BOGUAN_READY_ATTEMPTS="1", BOGUAN_READY_DELAY="0")
         for key in [name for name in self.env if name.startswith("GITHUB_")]:
             self.env.pop(key)
@@ -106,6 +107,15 @@ class OpsTests(unittest.TestCase):
         return subprocess.run(["bash", str(OPS / name), *map(str, args)],
                               env=dict(self.env, SCENARIO=scenario), capture_output=True,
                               text=True, timeout=30)
+
+    def run_daily(self, scenario=""):
+        crawl = self.run_script("crawl.sh", scenario=scenario)
+        if crawl.returncode != 0:
+            return crawl
+        release = self.run_script("release.sh", scenario=scenario)
+        release.stdout = crawl.stdout + release.stdout
+        release.stderr = crawl.stderr + release.stderr
+        return release
 
     def restarts(self):
         path = self.app / ".ops/restarts"
@@ -237,7 +247,7 @@ class OpsTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which('sqlite3'), '需要 sqlite3 CLI')
     def test_crawl_failure_can_publish_but_task_stays_failed(self):
-        result = self.run_script('daily.sh', scenario='crawl-fails')
+        result = self.run_daily(scenario='crawl-fails')
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('published and verified', result.stdout)
         self.assertNotEqual(os.readlink(self.app / 'dist'), 'releases/old')
@@ -246,7 +256,7 @@ class OpsTests(unittest.TestCase):
     def test_inconsistent_database_blocks_daily_publication(self):
         with sqlite3.connect(self.database) as db:
             db.execute("INSERT INTO posts VALUES(2)")
-        result = self.run_script('daily.sh')
+        result = self.run_daily()
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(os.readlink(self.app / 'dist'), 'releases/old')
         self.assertEqual(self.restarts(), '')
@@ -256,7 +266,7 @@ class OpsTests(unittest.TestCase):
     def test_partial_crawl_is_not_reported_as_success(self):
         with sqlite3.connect(self.database) as db:
             db.execute("UPDATE crawl_jobs SET status='partial'")
-        result = self.run_script('daily.sh')
+        result = self.run_daily()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('published and verified', result.stdout)
 

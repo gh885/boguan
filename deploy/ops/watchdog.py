@@ -12,8 +12,8 @@ import sys
 import time
 from urllib.parse import urlsplit
 
-app = Path(os.environ.get("BOGUAN_APP", "/home/xun/boguan"))
-backup_dir = Path(os.environ.get("BOGUAN_BACKUP_DIR", "/home/xun/backups"))
+app = Path(os.environ.get("BOGUAN_APP", "/srv/boguan-app"))
+backup_dir = Path(os.environ.get("BOGUAN_BACKUP_DIR", "/var/backups/boguan"))
 public_url = os.environ.get("BOGUAN_PUBLIC_URL", "https://boguan.org.cn")
 access_log = Path(
     os.environ.get("BOGUAN_ACCESS_LOG", "/var/log/caddy/boguan-access.json")

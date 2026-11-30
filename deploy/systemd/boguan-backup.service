@@ -4,10 +4,10 @@ OnFailure=boguan-alert@%n.service
 
 [Service]
 Type=oneshot
-User=xun
-Group=xun
+User=boguan-ops
+Group=boguan-ops
 EnvironmentFile=-/etc/boguan/ops.env
-ExecStart=/bin/bash /home/xun/ops/backup.sh
+ExecStart=/bin/bash /opt/boguan/ops/backup.sh
 TimeoutStartSec=600
 UMask=0077
 PrivateTmp=true

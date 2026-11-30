@@ -3,63 +3,120 @@
 set -euo pipefail
 DEPLOY_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 [[ -d $DEPLOY_DIR/systemd ]] || { echo '请从 deploy/ops/bootstrap.sh 执行' >&2; exit 1; }
-APP=/home/xun/boguan
+APP=/srv/boguan-app
+OPS_ROOT=/opt/boguan
+BACKUP_DIR=/var/backups/boguan
+CRAWL_HOME=/var/lib/boguan-crawler
+OPS_HOME=/var/lib/boguan-ops
 [[ -f $APP/package.json && -d $APP/dist/server ]] || { echo '缺少应用或首构建产物' >&2; exit 1; }
 
-# 使用固定系统账号，避免复用管理员账号。ProtectHome + 只读 bind 隔离整个 home。
-if ! id boguan-web >/dev/null 2>&1; then
-  sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
-    --shell /usr/sbin/nologin boguan-web
+if ! command -v setfacl >/dev/null 2>&1; then
+  echo '缺少 setfacl（apt install acl），无法完成权限分离' >&2
+  exit 1
 fi
-sudo install -d -m 755 /srv/boguan
-sudo install -d -m 750 -o root -g xun /etc/boguan
+
+ensure_system_user() {
+  local name=$1 home=$2
+  if id "$name" >/dev/null 2>&1; then return 0; fi
+  if [[ $home == /nonexistent ]]; then
+    sudo useradd --system --user-group --no-create-home --home-dir /nonexistent \
+      --shell /usr/sbin/nologin "$name"
+  else
+    sudo useradd --system --user-group --create-home --home-dir "$home" \
+      --shell /usr/sbin/nologin "$name"
+  fi
+}
+
+# 四个账号，一人一域：公网渲染、抓取、运维自动化、人工登录。
+ensure_system_user boguan-web /nonexistent
+ensure_system_user boguan-crawler /nonexistent
+ensure_system_user boguan-ops "$OPS_HOME"
+# 强制命令仍经登录 shell 执行，因此运维账号保留 /bin/bash：边界在 authorized_keys 的
+# restrict + command=，不在 shell。抓取与 Web 账号无 SSH 需求，继续 nologin。
+sudo usermod -s /bin/bash boguan-ops
+sudo install -d -m 0750 -o boguan-ops -g boguan-ops "$OPS_HOME"
+
+sudo install -d -m 2750 -o root -g boguan-ops /etc/boguan
+sudo install -d -m 0750 -o boguan-crawler -g boguan-ops "$CRAWL_HOME"
+sudo install -d -m 0700 -o boguan-ops -g boguan-ops "$BACKUP_DIR"
+
 if ! sudo test -e /etc/boguan/ops.env; then
-  sudo install -m 640 -o root -g xun "$DEPLOY_DIR/ops.env.example" /etc/boguan/ops.env
+  sudo install -m 640 -o root -g boguan-ops "$DEPLOY_DIR/ops.env.example" /etc/boguan/ops.env
 fi
-sudo install -d -m 755 /home/xun/ops
-sudo install -m 755 "$DEPLOY_DIR"/ops/*.sh /home/xun/ops/
-sudo install -m 644 "$DEPLOY_DIR"/ops/*.py "$DEPLOY_DIR"/ops/requirements.txt /home/xun/ops/
+sudo chown root:boguan-ops /etc/boguan/ops.env
+sudo chmod 0640 /etc/boguan/ops.env
+if sudo test -e /etc/boguan/ossutilconfig; then
+  sudo chown root:boguan-ops /etc/boguan/ossutilconfig
+  sudo chmod 0640 /etc/boguan/ossutilconfig
+fi
+
+# 运维脚本由 root 拥有、运维账号只读：持有免密的账号不得改写自己要执行的脚本。
+sudo install -d -m 0750 -o root -g boguan-ops "$OPS_ROOT"
+sudo install -d -m 0750 -o root -g boguan-ops "$OPS_ROOT/ops"
+sudo install -d -m 0750 -o root -g boguan-ops "$OPS_ROOT/ops-python"
+sudo install -o root -g boguan-ops -m 0750 "$DEPLOY_DIR"/ops/*.sh "$OPS_ROOT/ops/"
+sudo install -o root -g boguan-ops -m 0640 "$DEPLOY_DIR"/ops/*.py "$DEPLOY_DIR"/ops/requirements.txt "$OPS_ROOT/ops/"
 # notify.sh 已并入 notify.py（脚本自行切换到 SDK 虚拟环境解释器）；清理旧服务器上的残留文件。
-sudo rm -f /home/xun/ops/notify.sh
-sudo install -m 644 "$DEPLOY_DIR"/systemd/*.service "$DEPLOY_DIR"/systemd/*.timer /etc/systemd/system/
+sudo rm -f "$OPS_ROOT/ops/notify.sh" "$OPS_ROOT/ops/daily.sh"
+sudo install -m 0644 "$DEPLOY_DIR"/systemd/*.service "$DEPLOY_DIR"/systemd/*.timer /etc/systemd/system/
+sudo rm -f /etc/systemd/system/boguan-daily.service /etc/systemd/system/boguan-daily.timer
+
 # 只有本项目白名单；不改动服务器上其它项目或管理员的 sudo 规则。
 TEMP=$(mktemp)
 trap 'rm -f -- "$TEMP"' EXIT
-printf '%s\n' 'xun ALL=(root) NOPASSWD: /usr/bin/systemctl restart boguan-web, /usr/bin/systemctl stop boguan-web, /usr/bin/systemctl start boguan-web, /usr/bin/systemctl reset-failed boguan-web, /usr/bin/systemctl restart caddy, /usr/bin/systemctl start boguan-deploy@*.service, /usr/bin/systemctl reset-failed boguan-deploy@*.service, /usr/bin/systemctl restart fail2ban, /usr/bin/fail2ban-client -t, /usr/sbin/usermod -aG adm xun, /usr/sbin/usermod -aG systemd-journal xun, /usr/sbin/usermod -aG caddy xun' > "$TEMP"
+printf '%s\n' 'boguan-ops ALL=(root) NOPASSWD: /usr/bin/systemctl restart boguan-web, /usr/bin/systemctl stop boguan-web, /usr/bin/systemctl start boguan-web, /usr/bin/systemctl reset-failed boguan-web, /usr/bin/systemctl restart caddy, /usr/bin/systemctl start boguan-deploy@*.service, /usr/bin/systemctl reset-failed boguan-deploy@*.service, /usr/bin/systemctl restart fail2ban, /usr/bin/fail2ban-client -t' > "$TEMP"
 sudo visudo -cf "$TEMP"
-sudo install -m 440 "$TEMP" /etc/sudoers.d/boguan-xun
+sudo install -m 440 -o root -g root "$TEMP" /etc/sudoers.d/boguan-ops
+sudo rm -f /etc/sudoers.d/boguan-xun
 
-# 观测面：SSH 防护规则显式对齐 ssh.service，并让运维账号能读访问日志、系统 journal 与内核日志。
+# 观测面：SSH 防护规则显式对齐 ssh.service，并让人工账号能读访问日志、系统 journal 与内核日志。
 if [[ -d /etc/fail2ban/jail.d ]]; then
   sudo install -m 644 "$DEPLOY_DIR/fail2ban/boguan-sshd.local" /etc/fail2ban/jail.d/
   sudo -n /usr/bin/fail2ban-client -t >/dev/null
   sudo -n /usr/bin/systemctl restart fail2ban
 fi
-sudo -n /usr/sbin/usermod -aG adm xun
-sudo -n /usr/sbin/usermod -aG systemd-journal xun
-sudo -n /usr/sbin/usermod -aG caddy xun
+HUMAN_USER=$(stat -c %U "$APP")
+for group in adm systemd-journal caddy; do
+  sudo usermod -aG "$group" "$HUMAN_USER" || true
+done
 
 cd "$APP"
-mkdir -p releases .ops
-chmod 700 .ops
+# 应用源码与依赖：运维账号按组写（发布要落 releases 与检出），抓取与 Web 只读。
+sudo mkdir -p releases
+sudo chown -R "$HUMAN_USER":boguan-ops "$APP"
+sudo chmod 2775 "$APP"
+# 私有环境文件不进公共读：单一属组，且清掉可能继承来的 ACL。
+sudo find "$APP" -maxdepth 2 -name '.env*' -exec chown root:boguan-ops {} + -exec chmod 0640 {} + -exec setfacl -b {} + 2>/dev/null || true
+# releases 按组可写（发布落产物），同时保持 other 可读：dist 是相对软链，Web 必须能穿过。
+sudo chmod 2775 "$APP/releases"
+sudo chgrp boguan-ops "$APP/releases"
 
-# 数据库与正文只对 Web 只读开放；同机其它账号不得读取语料。默认 ACL 让新 WAL 保持 0640。
+# 数据库与正文：抓取账号可写，运维账号只读（备份与校验），Web 只读。
+# 默认 ACL 让新 WAL 与正文文件保持同样的只读边界。
 DATA="$APP/data"
-mkdir -p "$DATA"
-chmod 700 "$DATA/bodies" 2>/dev/null || true
-if command -v setfacl >/dev/null 2>&1; then
-  sudo chgrp boguan-web "$DATA"
-  sudo chmod 2750 "$DATA"
-  sudo setfacl -m g:boguan-web:r-x -m d:u::rw- -m d:g::r-- -m d:m::r-- \
-    -m d:o::--- -m d:g:boguan-web:r-- "$DATA"
-  for file in "$DATA"/boguan.db*; do
-    [[ -e $file ]] || continue
-    sudo chgrp boguan-web "$file"
-    sudo chmod 0640 "$file"
-  done
-else
-  echo '跳过数据库权限收紧：未安装 acl（apt install acl）'
-fi
+mkdir -p "$DATA" "$DATA/bodies"
+sudo chown -R boguan-crawler:boguan-crawler "$DATA"
+sudo chgrp boguan-crawler "$DATA"
+sudo chmod 2750 "$DATA"
+sudo setfacl -b "$DATA"
+sudo setfacl -m g:boguan-web:r-x -m g:boguan-ops:r-x \
+  -m d:u::rw- -m d:g::r-- -m d:m::r-- -m d:o::--- \
+  -m d:g:boguan-web:r-- -m d:g:boguan-ops:r-- "$DATA"
+sudo chgrp boguan-web "$DATA"/boguan.db* 2>/dev/null || true
+sudo chmod 0640 "$DATA"/boguan.db* 2>/dev/null || true
+sudo chown -R boguan-crawler:boguan-ops "$DATA/bodies"
+sudo chmod 0750 "$DATA/bodies"
+sudo setfacl -b "$DATA/bodies" 2>/dev/null || true
+
+# 发布锁与通知节流归运维账号；抓取账号只能打开锁文件，不能在 .ops 里造文件。
+sudo install -d -m 2750 -o boguan-ops -g boguan-ops "$APP/.ops"
+sudo chown -R boguan-ops:boguan-ops "$APP/.ops"
+sudo setfacl -b "$APP/.ops"
+sudo setfacl -m g:boguan-crawler:r-x "$APP/.ops"
+sudo touch "$APP/.ops/deploy.lock"
+sudo chown boguan-ops:boguan-crawler "$APP/.ops/deploy.lock"
+sudo chmod 0660 "$APP/.ops/deploy.lock"
+
 if [[ ! -L dist ]]; then
   INITIAL="releases/$(date +%Y%m%d-%H%M%S)-initial"
   mv dist "$INITIAL"
@@ -68,9 +125,9 @@ fi
 sudo systemd-analyze verify /etc/systemd/system/boguan-*.service /etc/systemd/system/boguan-*.timer
 sudo systemctl daemon-reload
 sudo systemctl enable boguan-web.service
-sudo systemctl enable --now boguan-health.timer boguan-backup.timer boguan-daily.timer boguan-watchdog.timer
+sudo systemctl enable --now boguan-health.timer boguan-backup.timer boguan-crawl.timer boguan-watchdog.timer
 sudo systemctl reset-failed boguan-web
 sudo systemctl restart boguan-web
-bash -c 'source /home/xun/ops/lib.sh; wait_ready'
+bash -c 'source /opt/boguan/ops/lib.sh; wait_ready'
 systemctl list-timers 'boguan-*' --no-pager
 echo '基础服务已安装；异地备份、通知与外部探测的验收步骤见 deploy/README.md'
