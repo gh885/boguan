@@ -43,6 +43,8 @@
 6. **假绿：告警通道。** 平台返回 200 只代表事件被接收，不代表接收人收到；验收以接收人确认为准。
 7. **假绿：探针停了仍全绿。** timer 的 `success` 只说明「上次跑完没报错」，不说明探针在工作。探针成功时写 `.ops/probe-success`，`watchdog` 超过 20 分钟没见到心跳即报「探活…没有成功记录」。2026-11-30 18:29–20:24 两个单元因 `BOGUAN_APP` 指向旧路径而失效，就是这一类。
 8. **假红：访问日志权限。** 5xx 判据要求 `boguan-ops` 在 `caddy` 组。缺组成员时 `watchdog` 每小时都报「访问日志不可读」；由 `bootstrap.sh` 负责加入，改组成员必须在服务器上重跑一次才生效。
+9. **假红：`fail2ban` 的 `Total failed: 0`。** 计数器随 jail 重启归零，而 `bootstrap.sh` 每次都重启 fail2ban。先看 `systemctl show fail2ban -p ExecMainStartTimestamp`，再看 `/var/log/fail2ban.log` 里是否有 `Found`；2026-12-01 的重启让 0 被误读成「没人攻击」。
+10. **假绿：ops.env 漂移后探针仍报正常。** `lib.sh` 发现 `BOGUAN_APP` 不是应用目录时改用 `/srv/boguan-app` 并记一行 `不是应用目录，改用`。看到这行说明配置与单元已经分叉，探针在替配置兜底，不是健康。
 
 ## 5xx 基线
 

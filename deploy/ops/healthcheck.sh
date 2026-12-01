@@ -16,7 +16,11 @@ if probe_site "$LOCAL_URL"; then
   log '本地首页、列表与搜索正常，重启 Caddy 后复查'
   sudo -n /usr/bin/systemctl restart caddy
 else
-  log '本地首页、列表或搜索异常，重启 Web 后复查'
+  if systemctl is-failed --quiet boguan-web; then
+    log 'Web 单元处于 failed 状态（可能已触发 StartLimitBurst），reset 后重启'
+  else
+    log '本地首页、列表或搜索异常，重启 Web 后复查'
+  fi
   restart_web
 fi
 sleep "${BOGUAN_READY_DELAY:-3}"

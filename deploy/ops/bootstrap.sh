@@ -75,6 +75,15 @@ sudo install -o root -g root -m 0644 "$DEPLOY_DIR"/ops/*.py "$DEPLOY_DIR"/ops/re
 # notify.sh 已并入 notify.py（脚本自行切换到 SDK 虚拟环境解释器）；清理旧服务器上的残留文件。
 sudo rm -f "$OPS_ROOT/ops/notify.sh" "$OPS_ROOT/ops/daily.sh"
 sudo install -m 0644 "$DEPLOY_DIR"/systemd/*.service "$DEPLOY_DIR"/systemd/*.timer /etc/systemd/system/
+
+# 单元 ExecStart 与 ops.env 的 BOGUAN_APP 必须指向同一目录。2026-11-30 18:29 的事故
+# 就是两者同时指向迁移前的路径：Web 起不来，探针也起不来，21 分钟无人自愈。
+UNIT_APP=$(grep -m1 '^ExecStart=' /etc/systemd/system/boguan-web.service | sed 's|^ExecStart=/usr/local/bin/node ||; s|/dist/server/entry.mjs$||')
+OPS_APP=$(sudo sed -n 's|^BOGUAN_APP=||p' /etc/boguan/ops.env | tail -n 1)
+if [[ -n $OPS_APP && $OPS_APP != "$UNIT_APP" ]]; then
+  echo "ops.env 的 BOGUAN_APP=$OPS_APP 与单元 ExecStart 的 $UNIT_APP 不一致，先对齐再安装" >&2
+  exit 1
+fi
 sudo rm -f /etc/systemd/system/boguan-daily.service /etc/systemd/system/boguan-daily.timer
 
 # 只有本项目白名单；不改动服务器上其它项目或管理员的 sudo 规则。
