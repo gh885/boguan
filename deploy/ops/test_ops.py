@@ -145,6 +145,22 @@ class OpsTests(unittest.TestCase):
         self.assertIn("home=000 list=000 search=000", result.stdout)
         self.assertNotIn("000000", result.stdout)
 
+    def test_probe_falls_back_when_app_path_drifts(self):
+        env = dict(self.env, BOGUAN_APP=str(self.root / "stale"), BOGUAN_APP_FALLBACK=str(self.app))
+        env.pop("BOGUAN_PROBE_HEARTBEAT", None)
+        result = subprocess.run(["bash", str(OPS / "healthcheck.sh")], env=env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("不是应用目录，改用", result.stdout)
+        self.assertTrue((self.app / ".ops/probe-success").is_file())
+
+    def test_probe_fails_loudly_when_no_app_directory_exists(self):
+        env = dict(self.env, BOGUAN_APP=str(self.root / "stale"), BOGUAN_APP_FALLBACK=str(self.root / "gone"))
+        result = subprocess.run(["bash", str(OPS / "healthcheck.sh")], env=env,
+                                capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("都不是应用目录", result.stdout)
+
     def test_healthy_probe_writes_heartbeat(self):
         result = self.run_script("healthcheck.sh")
         self.assertEqual(result.returncode, 0, result.stderr)

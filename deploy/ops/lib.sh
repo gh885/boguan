@@ -2,15 +2,33 @@
 # 被运维脚本 source；配置由 systemd EnvironmentFile 注入，不执行配置文件。
 OPS_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 APP=${BOGUAN_APP:-/srv/boguan-app}
+APP_FALLBACK=${BOGUAN_APP_FALLBACK:-/srv/boguan-app}
+
+export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
+
+log() { echo "[$(date -Is)] $*"; }
+
+# 迁移应用目录时 ops.env 与单元 ExecStart 很容易分叉；探针必须在这种漂移下
+# 仍然能运行，否则它和被测服务一起失效，自愈与告警同时缺席。
+resolve_app() {
+  [[ -f $APP/package.json ]] && return 0
+  if [[ -f $APP_FALLBACK/package.json ]]; then
+    log "BOGUAN_APP=$APP 不是应用目录，改用 $APP_FALLBACK（核对 /etc/boguan/ops.env）"
+    APP=$APP_FALLBACK
+    return 0
+  fi
+  log "BOGUAN_APP=$APP 与 $APP_FALLBACK 都不是应用目录"
+  return 1
+}
+
+resolve_app || exit 1
+
 export CRAWL_STATE=${BOGUAN_CRAWL_STATE:-/var/lib/boguan-crawler/last-crawl}
 PUBLIC_URL=${BOGUAN_PUBLIC_URL:-https://boguan.org.cn}
 LOCAL_URL=${BOGUAN_LOCAL_URL:-http://127.0.0.1:4321}
 LIST_PATH=${BOGUAN_LIST_PATH:-/companies}
 SEARCH_PATH='/search?q=MySQL'
 HEARTBEAT=${BOGUAN_PROBE_HEARTBEAT:-$APP/.ops/probe-success}
-export PATH=/usr/local/bin:/usr/bin:/bin:$PATH
-
-log() { echo "[$(date -Is)] $*"; }
 
 http_code() {
   local code
