@@ -41,6 +41,14 @@ function seededCurateDb(): CurateDb {
 }
 
 describe("db:curate", () => {
+  it("预演会检查真实变更但不写入", () => {
+    const { db } = seededCurateDb();
+    const before = db.select().from(posts).all();
+    const report = curate(db, { dryRun: true });
+    expect(report.retitled).toBe(1);
+    expect(report.hidden).toBe(1);
+    expect(db.select().from(posts).all()).toEqual(before);
+  });
   it("只动命中的行：剥站点后缀、保留真副标题、下架活动页", () => {
     const { db, rows } = seededCurateDb();
 
@@ -71,6 +79,7 @@ describe("db:curate", () => {
       restored: 0,
       indexed: 0,
       duplicates: 0,
+      mergedTags: 0,
     });
   });
 

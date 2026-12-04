@@ -17,6 +17,7 @@ export interface SearchHit extends PostCard {
 
 export interface SearchOptions extends ListFilters {
   q: string;
+  sort?: "relevance" | "latest";
   limit?: number;
   offset?: number;
 }
@@ -62,7 +63,7 @@ export function searchPosts(db: Db, options: SearchOptions): SearchResult {
       `select ${HIT_COLUMNS}
        from ${rowFrom}
        where posts_fts match ? and ${VISIBLE} ${where}
-       order by score asc, p.published_at desc, p.id desc
+       order by ${options.sort === "latest" ? "p.published_at desc, score asc" : "score asc, p.published_at desc"}, p.id desc
        limit ? offset ?`,
     )
     .all(query, ...params, limit, offset) as (Omit<SearchHit, "tags" | "titleHit"> & {

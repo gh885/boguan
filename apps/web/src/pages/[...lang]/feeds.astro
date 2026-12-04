@@ -1,0 +1,50 @@
+---
+import type { GetStaticPaths } from "astro";
+import { openWebDatabase, postYears } from "@boguan/database/web-read";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import DirectorySheet from "../../components/sheets/DirectorySheet.astro";
+import { localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
+import type { Locale } from "../../lib/i18n/config";
+import { site } from "../../lib/site";
+import { yearsNavHref } from "../../lib/sheet";
+
+export const getStaticPaths = (() => localeRoutes()) satisfies GetStaticPaths;
+interface Props { locale: Locale }
+const { locale } = Astro.props;
+const t = useTranslations(locale);
+const feedHref = localizePath("/rss.xml", locale);
+const feedUrl = new URL(feedHref, site.url).href;
+const navYearsHref = yearsNavHref(postYears(openWebDatabase()), locale);
+---
+<BaseLayout locale={locale} title={t("feed.guide.title")} description={t("feed.guide.description")}>
+  <DirectorySheet locale={locale} kicker={t("feed.link")} title={t("feed.guide.title")} description={t("feed.guide.body")} navYearsHref={navYearsHref}>
+    <section class="feed-guide">
+      <label for="feed-address">{t("feed.guide.address")}</label>
+      <input id="feed-address" type="url" readonly value={feedUrl} />
+      <a href={feedHref}>{t("feed.guide.open")} →</a>
+      <p>{t("feed.guide.note")}</p>
+    </section>
+  </DirectorySheet>
+</BaseLayout>
+<style>
+.feed-guide {
+  display: grid;
+  gap: var(--space-md);
+  max-width: 65ch;
+  padding-block: var(--space-xl);
+  color: var(--home-ink-soft);
+  font-size: var(--text-base);
+}
+.feed-guide input {
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-sm);
+  border: 1px solid var(--home-rule);
+  background: var(--home-paper-raised);
+  color: var(--home-ink);
+  font: inherit;
+}
+.feed-guide a { color: var(--home-red); }
+.feed-guide p { line-height: var(--leading-normal); }
+.feed-guide input:focus-visible { outline: 2px solid var(--home-red); outline-offset: 2px; }
+</style>

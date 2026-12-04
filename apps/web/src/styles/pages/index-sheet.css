@@ -17,6 +17,63 @@
   padding: clamp(1.25rem, 2vw, 2rem) clamp(1rem, 1.6vw, 1.75rem) 1rem;
 }
 
+.index-filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-sm);
+  padding-block: var(--space-md);
+  border-block-end: 1px solid var(--home-rule);
+}
+
+.index-filter-form label {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+  color: var(--home-muted);
+  font-size: var(--text-sm);
+}
+
+.index-filter-form select,
+.index-filter-form button {
+  max-width: 100%;
+  padding: var(--space-xs) var(--space-sm);
+  color: var(--home-ink);
+  background: var(--home-paper-raised);
+  border: 1px solid var(--home-rule);
+  font: inherit;
+}
+
+.index-filter-form select {
+  max-width: min(100%, 18rem);
+}
+
+.index-filter-form button {
+  cursor: pointer;
+}
+
+.index-filter-form :is(select, button):focus-visible {
+  outline: 2px solid var(--home-red);
+  outline-offset: 2px;
+}
+
+.index-coverage {
+  padding-block: var(--space-md);
+  color: var(--home-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
+
+.index-coverage summary {
+  cursor: pointer;
+}
+.index-coverage p {
+  margin-block: var(--space-xs);
+}
+.index-coverage ul {
+  padding-inline-start: var(--space-xl);
+}
+
 .index-facetbar {
   display: flex;
   flex-wrap: wrap;

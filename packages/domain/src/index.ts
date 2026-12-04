@@ -45,6 +45,9 @@ export {
   truncateSummary,
 } from "./text/clean";
 
+export { sameArticle } from "./duplicates";
+export { TAG_MERGES, isTechnologyTag, canonicalTagSlug, canonicalTagName } from "./tag-policy";
+
 export { hasCodeInHtml, looksLikeCode, readingMinutes } from "./metrics";
 
 export { isIndexableCollection, MIN_POSTS_FOR_INDEX } from "./indexability";

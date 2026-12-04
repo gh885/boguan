@@ -21,6 +21,7 @@ const tagsHref = localizePath("/tags", locale);
 		<nav class="paper-footer-nav" aria-label={t("nav.primary")}>
 			<a href={tagsHref}>{t("nav.tags")}</a>
 			<a href={companiesHref}>{t("nav.companies")}</a>
+			<a href={localizePath("/feeds", locale)}>{t("feed.link")}</a>
 			<a href={site.repo} target="_blank" rel="noopener noreferrer">{t("nav.repo")}</a>
 		</nav>
 	</div>

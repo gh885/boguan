@@ -229,6 +229,16 @@ describe("搜索", () => {
     expect(result.hits[1].titleHit).toBe(false);
   });
 
+  it("最新排序可将较新的正文命中排在旧标题命中之前", () => {
+    const db = freshDb();
+    const old = seed(db, { title: "缓存淘汰策略", publishedAt: "2020-01-01T00:00:00.000Z" }).post;
+    const recent = seed(db, { title: "系统实践", publishedAt: "2026-01-01T00:00:00.000Z" }).post;
+    upsertPostFts(db, old.id, old.title, "说明");
+    upsertPostFts(db, recent.id, recent.title, "缓存");
+    expect(searchPosts(db, { q: "缓存" }).hits[0].id).toBe(old.id);
+    expect(searchPosts(db, { q: "缓存", sort: "latest" }).hits[0].id).toBe(recent.id);
+  });
+
   it("同分按发布时间倒序，缺时间的沉底，分页稳定", () => {
     const db = freshDb();
     const older = seed(db, { title: "缓存 A", publishedAt: "2022-01-01T00:00:00.000Z" }).post;

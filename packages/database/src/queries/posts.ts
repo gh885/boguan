@@ -1,5 +1,5 @@
 import type { Db } from "../connection";
-import { editionNumber } from "@boguan/domain";
+import { editionNumber, canonicalTagSlug } from "@boguan/domain";
 
 export interface PostCardTag {
   slug: string;
@@ -87,7 +87,7 @@ export function filterSql(filters: ListFilters): { where: string; params: (strin
        select 1 from post_tags pt join tags t on t.id = pt.tag_id
        where pt.post_id = p.id and t.slug = ?
      )`);
-    params.push(filters.tagSlug);
+    params.push(canonicalTagSlug(filters.tagSlug));
   }
   if (filters.year !== undefined) {
     clauses.push("p.published_year = ?");
@@ -274,6 +274,35 @@ export function companyBySlug(db: Db, slug: string): CompanyCard | null {
   return row ?? null;
 }
 
+export interface SourceCoverage {
+  name: string;
+  metadataOnly: boolean;
+  lastSuccessfulAt: string | null;
+  enabled: boolean;
+  blocked: boolean;
+}
+
+export function companySources(db: Db, companySlug: string): SourceCoverage[] {
+  const rows = db.$client
+    .prepare(`select s.name, s.adapter, s.enabled, s.blocked_at as blockedAt,
+    (select max(r.finished_at) from crawl_runs r where r.source_id = s.id and r.status = 'ok') as lastSuccessfulAt
+    from sources s join companies c on c.id = s.company_id where c.slug = ? order by s.priority, s.id`)
+    .all(companySlug) as {
+    name: string;
+    adapter: string;
+    enabled: number;
+    blockedAt: string | null;
+    lastSuccessfulAt: string | null;
+  }[];
+  return rows.map((row) => ({
+    name: row.name,
+    metadataOnly: row.adapter === "juejin",
+    lastSuccessfulAt: row.lastSuccessfulAt,
+    enabled: Boolean(row.enabled),
+    blocked: row.blockedAt !== null,
+  }));
+}
+
 export interface TagCard {
   slug: string;
   name: string;
@@ -304,7 +333,7 @@ export function tagBySlug(db: Db, slug: string): TagCard | null {
        where t.slug = ?
        group by t.id`,
     )
-    .get(slug) as TagCard | undefined;
+    .get(canonicalTagSlug(slug)) as TagCard | undefined;
   return row ?? null;
 }
 
