@@ -145,7 +145,9 @@ vpr db:fixture && BOGUAN_DB=data/fixture.db vpr build
 生产构建会同时产出静态列表页与 SSR 搜索入口（`@astrojs/node`）；搜索页必须走 Node 运行时，
 其余页面仍然是纯静态 HTML。
 
-站点产出 `sitemap.xml`（带 hreflang）与 `/rss.xml`、`/en/rss.xml`（只放标题 + 摘要 + 原文链接）。
+站点产出 `sitemap.xml`（带 hreflang）与 `/rss.xml`、`/en/rss.xml`（只放标题 + 摘要 + 原文链接）。页脚 RSS 入口连接双语 `/feeds` 使用说明；搜索支持公司、主题、年份、含代码组合筛选，以及相关度/最新排序。公司页可查看收录渠道及最近成功同步日期；`/editions` 是按首次收录日期组织的收录档案，包含历史补录，不表示原文当天发布。
+
+`vpr db:curate --dry-run` 可预演跨渠道同文与标签归并，正式清理保留原始记录、人工标签和旧标签入口。匿名产品事件的范围及日志汇总方法见 `deploy/README.md` 的内容发现发布验收。
 
 AI 助手或需要后台运行开发服务器时：
 

@@ -18,7 +18,7 @@ const links = alternateLinks(Astro.url.pathname);
 			links.map((link) => (
 				<li>
 					<a
-						href={link.href}
+						href={`${link.href}${Astro.url.search}`}
 						hreflang={link.hreflang}
 						lang={link.hreflang}
 						aria-label={t("language.switchTo", { language: localeLabels[link.locale] })}

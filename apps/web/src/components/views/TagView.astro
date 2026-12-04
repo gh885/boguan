@@ -56,7 +56,7 @@ if (yearsGroup) facets.push(yearsGroup);
 const rail: IndexRailModule[] = [];
 
 if (companies.length > 0) {
-  rail.push(companiesRail(t, locale, companies, { title: t("tag.companies") }));
+  rail.push(companiesRail(t, locale, companies, { title: t("tag.companies") }, { tag: tag.slug }));
 }
 
 if (relatedTags.length > 0) {

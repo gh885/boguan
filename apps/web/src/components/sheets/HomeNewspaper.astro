@@ -122,7 +122,7 @@ const topicItems = topics.map((topic) => ({
 							<span class="home-seal">{t("home.leadKicker")}</span>
 						</p>
 						<h2 id="home-lead-title" lang={leadLang}>
-							<a href={lead.url} target="_blank" rel="noopener noreferrer">{lead.title}</a>
+							<a href={lead.url} data-original-link target="_blank" rel="noopener noreferrer">{lead.title}</a>
 						</h2>
 						{lead.summary && <p class="home-summary" lang={leadLang}>{lead.summary}</p>}
 						<p class="home-byline">
@@ -209,10 +209,11 @@ const topicItems = topics.map((topic) => ({
 										<span class="home-item-num" aria-hidden="true">
 											{String(index + 1).padStart(2, "0")}
 										</span>
-										<a href={post.url} target="_blank" rel="noopener noreferrer">{post.title}</a>
+										<a href={post.url} data-original-link target="_blank" rel="noopener noreferrer">{post.title}</a>
 									</h3>
 									<p class="home-item-meta">
 										<a href={companyHref}>{companyName}</a>
+                                        {post.tags[0] && <a class="home-dot" href={localizePath(`/tag/${post.tags[0].slug}`, locale)} lang={contentLang}>{post.tags[0].name}</a>}
 										{post.readingMinutes !== null && (
 											<span class="home-dot">
 												{t("card.readingTime", { minutes: post.readingMinutes })}

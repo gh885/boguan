@@ -480,6 +480,40 @@ describe("掘金列表接口", () => {
 });
 
 describe("跨源去重", () => {
+  it("预演不改可见性，正式去重幂等", () => {
+    const db = freshDb();
+    const first = seedPost(db, {
+      company: "meituan",
+      source: "official",
+      priority: 10,
+      title: "缓存架构",
+      publishedAt: "2024-03-01T00:00:00.000Z",
+    });
+    const second = seedPost(db, {
+      company: "meituan",
+      source: "juejin",
+      priority: 20,
+      title: "缓存架构",
+      publishedAt: "2024-03-01T00:00:00.000Z",
+    });
+    expect(dedupe(db, noop, true)).toBe(1);
+    expect(
+      db
+        .select()
+        .from(posts)
+        .all()
+        .every((post) => post.duplicateOfId === null),
+    ).toBe(true);
+    expect(dedupe(db, noop)).toBe(1);
+    expect(
+      db
+        .select()
+        .from(posts)
+        .all()
+        .find((post) => post.id === second)?.duplicateOfId,
+    ).toBe(first);
+    expect(dedupe(db, noop)).toBe(0);
+  });
   it("同公司 + 同标题 + 3 天内：priority 小的胜出，输家被标记（索引保留，查询时过滤）", () => {
     const db = freshDb();
     const official = seedPost(db, {

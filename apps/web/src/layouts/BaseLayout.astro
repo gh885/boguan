@@ -122,6 +122,7 @@ const robots = noindex ? "noindex, follow" : "index, follow";
 		<script>
 			import { createRumConfig } from "../lib/rum";
 			import { siteHostnames } from "../lib/site";
+			import { installProductMetrics } from "../lib/product-metrics-client";
 
 			if (
 				import.meta.env.PROD &&
@@ -129,6 +130,7 @@ const robots = noindex ? "noindex, follow" : "index, follow";
 				siteHostnames.some((hostname) => hostname === location.hostname) &&
 				navigator.doNotTrack !== "1"
 			) {
+				installProductMetrics();
 				Object.assign(window, { __rum: createRumConfig() });
 				const sdk = document.createElement("script");
 				sdk.src = "https://sdk.rum.aliyuncs.com/v2/browser-sdk.js";

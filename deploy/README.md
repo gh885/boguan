@@ -93,6 +93,21 @@ Web 使用无登录账号 `boguan-web`，`ProtectHome=true`，直接以 `/srv/bo
 `bootstrap.sh` 需要安装文件、写 sudoers 与重载单元，由管理员在交互会话中用密码执行，不由自动部署或每日任务触发。
 Web 内存硬上限 512 MiB、V8 old space 256 MiB，避免搜索失控耗尽全机；需要随实际数据量观察调整。
 
+## 内容发现改进的发布验收
+
+这一版本不改 schema 或依赖。首次发布前在已有备份及发布锁保护下，以 crawler 身份执行 `bun apps/ops/src/commands/curate.ts --dry-run`，核对同文对与标签归并数量，再执行不带 `--dry-run` 的同一命令；操作只标记重复、迁移标签关联，不删除文章或正文。重复执行应报告零变更。先清理后构建，保证旧标签跳转、目录数量与页面一致；官网与平台的原始记录均保留。代码回滚不会恢复旧标签关联和重复标记，需要数据回退时使用发布前的 SQLite 备份。
+
+发布后检查公司页主题链接保留公司、搜索排序/筛选/切换语言保留条件、旧 `/tag/react-js` 跳转规范标签、双语 `/feeds` 和 RSS 正常，以及收录档案说明。静态公司页的成功同步时间以最近一次构建为准，超过三天会标示可能延迟。
+
+产品指标复用 Web 的 journald 日志，仅计固定枚举事件，不记录搜索词、原文 URL、IP 或用户标识；不新增数据库或计费服务。生产 HTTPS 且浏览器未启用 DNT 时上报，同源接口限制载荷为 256 字节。`view` 记录发现页面，`search` 记录有关键词的结果数量分桶，`outbound` 记录文章原文链接点击；没有阅读完成率或独立用户归因。
+
+```bash
+journalctl -u boguan-web --since '7 days ago' -o cat --no-pager > /tmp/boguan-product.log
+bun apps/ops/src/commands/product-metrics.ts /tmp/boguan-product.log
+```
+
+汇总输出各入口展示/原文点击次数与搜索零结果比例。分桶仅有零、一至十、更多；不采集搜索词，不能据此定位某个具体查询的问题。事件次数受重复点击、机器人、浏览器拦截与丢包影响，不将点击/展示比称为独立用户转化率。日志保留沿用服务器 journald 策略。
+
 ## 安装与更新
 
 系统依赖：Node 24、Bun 1.4、Caddy、sqlite3、Python 3、util-linux、acl。原生依赖必须在 Linux 上安装。

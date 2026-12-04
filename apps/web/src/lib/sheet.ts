@@ -1,4 +1,4 @@
-import { tagGroupOf, type TagGroupId } from "@boguan/domain";
+import { tagGroupOf, isTechnologyTag, type TagGroupId } from "@boguan/domain";
 import { localizePath, localeRoutes, useTranslations } from "./i18n";
 import { companyDisplayName, companyZhLang, contentZhLang } from "./i18n/company";
 import type { Locale } from "./i18n/config";
@@ -106,14 +106,19 @@ export function tagsRail(
   t: Translate,
   locale: Locale,
   tags: readonly TagSummary[],
-  labels: { title: string; allLabel?: string },
+  labels: { title: string; allLabel?: string; hideCounts?: boolean },
+  filters?: SearchParams,
 ): IndexRailModule {
-  const links = tags.map((tag) => ({
-    label: tag.name,
-    href: localizePath(`/tag/${tag.slug}`, locale),
-    count: tag.count,
-    lang: contentZhLang(locale),
-  }));
+  const links = tags
+    .filter((tag) => isTechnologyTag(tag.slug))
+    .map((tag) => ({
+      label: tag.name,
+      href: filters
+        ? searchHref(locale, { ...filters, tag: tag.slug })
+        : localizePath(`/tag/${tag.slug}`, locale),
+      count: labels.hideCounts ? undefined : tag.count,
+      lang: contentZhLang(locale),
+    }));
   if (labels.allLabel === undefined) return { title: labels.title, links };
   return {
     title: labels.title,
@@ -135,10 +140,13 @@ export function companiesRail(
   locale: Locale,
   companies: readonly CompanySummary[],
   labels: { title: string; allLabel?: string },
+  filters?: SearchParams,
 ): IndexRailModule {
   const links = companies.map((company) => ({
     label: companyDisplayName(company, locale),
-    href: localizePath(`/company/${company.slug}`, locale),
+    href: filters
+      ? searchHref(locale, { ...filters, company: company.slug })
+      : localizePath(`/company/${company.slug}`, locale),
     count: company.count,
     lang: companyZhLang(locale, company.nameEn),
   }));

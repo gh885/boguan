@@ -42,6 +42,8 @@ interface Props {
   searchValue?: string;
   searchHidden?: Record<string, string>;
   footerNote?: string;
+  titleHitIds?: number[];
+  searchResultCount?: number;
   navYearsHref?: string;
 }
 
@@ -71,6 +73,8 @@ const {
   searchValue = "",
   searchHidden = {},
   footerNote,
+  titleHitIds,
+  searchResultCount,
   navYearsHref,
 } = Astro.props;
 
@@ -82,7 +86,7 @@ const numberFor = (index: number) => String(startNumber + index).padStart(pad, "
 const pageOf = t("pagination.pageOf", { page, total: totalPages });
 ---
 
-<div class="index-page paper-page">
+<div class="index-page paper-page" data-search-results={searchResultCount}>
 	<PaperRunningHead
 		locale={locale}
 		current={current}
@@ -178,12 +182,13 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 										</span>
 										<div class="index-entry-body">
 											<h2 class="index-entry-title" lang={contentLang}>
-												<a href={post.url} target="_blank" rel="noopener noreferrer">
+												<a href={post.url} data-original-link target="_blank" rel="noopener noreferrer">
 													{post.title}
 												</a>
 											</h2>
 											<p class="index-entry-meta">
 												<a href={companyHref}>{companyName}</a>
+                                                {titleHitIds && <span class="index-dot">{t(titleHitIds.includes(post.id) ? "search.hit.title" : "search.hit.index")}</span>}
 												{post.readingMinutes !== null && (
 													<span class="index-dot">
 														{t("card.readingTime", { minutes: post.readingMinutes })}

@@ -1,6 +1,6 @@
 // @ts-check
 import { editionSummaries, openWebDatabase, tagIndex } from "@boguan/database/web-read";
-import { isIndexableCollection } from "@boguan/domain";
+import { isIndexableCollection, isTechnologyTag, TAG_MERGES } from "@boguan/domain";
 import sitemap from "@astrojs/sitemap";
 import node from "@astrojs/node";
 import { defineConfig } from "astro/config";
@@ -11,7 +11,7 @@ const webDb = openWebDatabase();
 
 const indexableTags = new Set(
   tagIndex(webDb)
-    .filter((tag) => isIndexableCollection(tag.count))
+    .filter((tag) => isIndexableCollection(tag.count) && isTechnologyTag(tag.slug))
     .map((tag) => tag.slug),
 );
 
@@ -21,7 +21,21 @@ const indexableEditions = new Set(
     .map((row) => row.number),
 );
 
+const redirects = Object.fromEntries(
+  Object.entries(TAG_MERGES).flatMap(([oldSlug, slug]) => {
+    const target = tagIndex(webDb).find((tag) => tag.slug === slug);
+    if (!target || target.count === 0) return [];
+    return ["", "/en"].flatMap((prefix) =>
+      Array.from({ length: Math.ceil(target.count / 20) }, (_, index) => {
+        const suffix = index === 0 ? "" : `/page/${index + 1}`;
+        return [`${prefix}/tag/${oldSlug}${suffix}`, `${prefix}/tag/${slug}${suffix}`];
+      }),
+    );
+  }),
+);
+
 export default defineConfig({
+  redirects,
   site: site.url,
   outDir: process.env.BOGUAN_OUT_DIR ?? "./dist",
   i18n: {
@@ -48,7 +62,7 @@ export default defineConfig({
       filter: (page) => {
         const path = new URL(page).pathname;
         if (/(^|\/)404(\.html)?\/?$/.test(path)) return false;
-        if (/(^|\/)search\/?$/.test(path)) return false;
+        if (/(^|\/)search\/?$/.test(path) || path.startsWith("/api/")) return false;
         const edition = path.match(/\/(?:en\/)?edition\/(\d+)/);
         if (edition) return indexableEditions.has(Number(edition[1]));
         const tag = path.match(/\/(?:en\/)?tag\/([^/]+)/);

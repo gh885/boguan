@@ -1,6 +1,6 @@
 ---
-import { CompanyCard, PostCard as PostCardData, TagCard } from "@boguan/database/web-read";
-import { formatCount, localizePath, useTranslations } from "../../lib/i18n";
+import { companySources, openWebDatabase, CompanyCard, PostCard as PostCardData, TagCard } from "@boguan/database/web-read";
+import { formatDate, formatCount, localizePath, useTranslations } from "../../lib/i18n";
 import { companyDisplayName, companyZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
 import {
@@ -44,6 +44,7 @@ const {
 } = Astro.props;
 const t = useTranslations(locale);
 const name = companyDisplayName(company, locale);
+const coverage = companySources(openWebDatabase(), company.slug);
 
 const facets: IndexFacetGroup[] = [hasCodeFacetGroup(t, locale, { company: company.slug })];
 
@@ -59,7 +60,7 @@ if (topTags.length > 0) {
     tagsRail(t, locale, topTags, {
       title: t("company.topTechnologies"),
       allLabel: t("nav.viewAllTags"),
-    }),
+    }, { company: company.slug }),
   );
 }
 
@@ -91,4 +92,17 @@ rail.push({
 	rail={rail}
 	emptyTitle={t("company.empty")}
 	navYearsHref={navYearsHref}
-/>
+>
+  <div slot="intro" class="index-coverage">
+    <details>
+      <summary>{t("company.coverage.title")}</summary>
+      <p>{t("company.coverage.note")}</p>
+      <ul>{coverage.map((source) => <li>
+        <span>{source.name}</span>{" · "}
+        <span>{t(source.metadataOnly ? "company.coverage.metadata" : "company.coverage.fulltext")}</span>{" · "}
+        <span>{source.lastSuccessfulAt ? t("company.coverage.lastSuccess", { date: formatDate(source.lastSuccessfulAt, locale) }) : t("company.coverage.unknown")}</span>
+        {(!source.enabled || source.blocked) ? <span>{" · "}{t("company.coverage.paused")}</span> : source.lastSuccessfulAt && Date.now() - Date.parse(source.lastSuccessfulAt) > 3 * 86400000 && <span>{" · "}{t("company.coverage.delayed")}</span>}
+      </li>)}</ul>
+    </details>
+  </div>
+</IndexSheet>

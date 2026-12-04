@@ -1,6 +1,6 @@
 ---
 import { openWebDatabase, postYears, tagIndex } from "@boguan/database/web-read";
-import { groupTags, isIndexableCollection } from "@boguan/domain";
+import { groupTags, isIndexableCollection, isTechnologyTag } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import DirectorySheet from "../../components/sheets/DirectorySheet.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
@@ -20,7 +20,7 @@ interface Props {
 const { locale } = Astro.props;
 const t = useTranslations(locale);
 const db = openWebDatabase();
-const tags = tagIndex(db).filter((tag) => isIndexableCollection(tag.count));
+const tags = tagIndex(db).filter((tag) => isIndexableCollection(tag.count) && isTechnologyTag(tag.slug));
 const groups = groupTags(tags);
 const years = postYears(db);
 const navYearsHref = yearsNavHref(years, locale);

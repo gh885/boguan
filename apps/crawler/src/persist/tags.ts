@@ -1,6 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
 import { ruleTags } from "@boguan/catalog";
-import { normalizeRawTag, slugify } from "@boguan/domain";
+import { normalizeRawTag, slugify, canonicalTagSlug, canonicalTagName } from "@boguan/domain";
 import { tagAliases, tags, postTags, type Db } from "@boguan/database/crawler";
 import type { TagRef } from "../core/model";
 
@@ -22,7 +22,16 @@ export class TagResolver {
   resolve(refs: TagRef[], unmapped: Set<string>): ResolvedTag[] {
     const resolved: ResolvedTag[] = [];
     const seen = new Set<number>();
-    const push = (record: TagRecord) => {
+    const push = (input: TagRecord) => {
+      const canonical = canonicalTagSlug(input.slug);
+      const record =
+        canonical === input.slug
+          ? input
+          : (this.db
+              .select({ id: tags.id, slug: tags.slug })
+              .from(tags)
+              .where(eq(tags.slug, canonical))
+              .get() ?? input);
       if (seen.has(record.id)) return;
       seen.add(record.id);
       resolved.push({ ...record, origin: "source" });
@@ -31,6 +40,19 @@ export class TagResolver {
     for (const ref of refs) {
       const raw = normalizeRawTag(ref.raw);
       if (!raw) continue;
+      const rawSlug = slugify(ref.raw) ?? "";
+      const canonical = canonicalTagSlug(rawSlug);
+      if (canonical !== rawSlug) {
+        const tag = this.db
+          .select({ id: tags.id, slug: tags.slug })
+          .from(tags)
+          .where(eq(tags.slug, canonical))
+          .get();
+        if (tag) {
+          push(tag);
+          continue;
+        }
+      }
 
       const alias = this.aliasFor(raw);
       if (alias) {
@@ -67,8 +89,8 @@ export class TagResolver {
 
       const tag = this.db
         .insert(tags)
-        .values({ slug, name: ref.name })
-        .onConflictDoUpdate({ target: tags.slug, set: { name: ref.name } })
+        .values({ slug, name: canonicalTagName(slug, ref.name) })
+        .onConflictDoUpdate({ target: tags.slug, set: { name: canonicalTagName(slug, ref.name) } })
         .returning()
         .get();
       this.db

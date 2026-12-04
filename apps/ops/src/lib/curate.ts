@@ -9,6 +9,8 @@ import {
 import { eq } from "drizzle-orm";
 import { openBodyStore } from "@boguan/body-store";
 
+import { curateTags } from "./tags";
+
 const bodies = openBodyStore();
 
 export interface CurateOptions {
@@ -23,6 +25,7 @@ export interface CurateReport {
   restored: number;
   indexed: number;
   duplicates: number;
+  mergedTags: number;
 }
 
 export function curate(db: Db, options: CurateOptions = {}): CurateReport {
@@ -59,6 +62,7 @@ export function curate(db: Db, options: CurateOptions = {}): CurateReport {
     restored: 0,
     indexed: 0,
     duplicates: 0,
+    mergedTags: 0,
   };
 
   const apply = db.$client.transaction(() => {
@@ -109,12 +113,13 @@ export function curate(db: Db, options: CurateOptions = {}): CurateReport {
       }
     }
   });
-  if (!dryRun) apply();
+  apply();
+  report.mergedTags = curateTags(db, dryRun);
 
   if (report.retitled > 0 && !dryRun) {
     report.indexed = rebuildAllPostFts(db, bodies.read);
-    report.duplicates = dedupe(db, log);
   }
+  report.duplicates = dedupe(db, log, dryRun);
 
   return report;
 }

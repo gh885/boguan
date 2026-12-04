@@ -108,6 +108,7 @@ const description = t("meta.editions.description");
 													{t("edition.issue", { number: formatNumber(locale, entry.number) })} ·{" "}
 													{formatDate(day, locale)}
 												</span>
+                                                <span class="directory-count">{formatCount(locale, "articles", entry.count)}</span>
 											</a>
 										</li>
 									);
