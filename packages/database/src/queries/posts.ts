@@ -1,5 +1,13 @@
 import type { Db } from "../connection";
-import { editionNumber, canonicalTagSlug } from "@boguan/domain";
+import { editionNumber, canonicalTagSlug, canonicalTagName, TAG_MERGES } from "@boguan/domain";
+
+function tagSlugs(slug: string): string[] {
+  const canonical = canonicalTagSlug(slug);
+  return [
+    canonical,
+    ...Object.keys(TAG_MERGES).filter((alias) => canonicalTagSlug(alias) === canonical),
+  ];
+}
 
 export interface PostCardTag {
   slug: string;
@@ -83,11 +91,12 @@ export function filterSql(filters: ListFilters): { where: string; params: (strin
     params.push(filters.companySlug);
   }
   if (filters.tagSlug) {
+    const slugs = tagSlugs(filters.tagSlug);
     clauses.push(`exists (
        select 1 from post_tags pt join tags t on t.id = pt.tag_id
-       where pt.post_id = p.id and t.slug = ?
+       where pt.post_id = p.id and t.slug in (${slugs.map(() => "?").join(",")})
      )`);
-    params.push(canonicalTagSlug(filters.tagSlug));
+    params.push(...slugs);
   }
   if (filters.year !== undefined) {
     clauses.push("p.published_year = ?");
@@ -310,31 +319,19 @@ export interface TagCard {
 }
 
 export function tagIndex(db: Db): TagCard[] {
-  return db.$client
-    .prepare(
-      `select t.slug as slug, t.name as name, count(p.id) as count
-       from tags t
-       left join post_tags pt on pt.tag_id = t.id
-       left join posts p on p.id = pt.post_id and ${VISIBLE}
-       group by t.id
-       having count(p.id) > 0
-       order by count(p.id) desc, t.name asc`,
-    )
-    .all() as TagCard[];
+  const aliases = Object.entries(TAG_MERGES);
+  const canonical = `case t.slug ${aliases.map(() => "when ? then ?").join(" ")} else t.slug end`;
+  const rows = db.$client
+    .prepare(`select ${canonical} as slug, min(t.name) as name, count(distinct p.id) as count
+    from tags t join post_tags pt on pt.tag_id = t.id
+    join posts p on p.id = pt.post_id and ${VISIBLE}
+    group by 1 order by count desc, name asc`)
+    .all(...aliases.flat()) as TagCard[];
+  return rows.map((row) => ({ ...row, name: canonicalTagName(row.slug, row.name) }));
 }
 
 export function tagBySlug(db: Db, slug: string): TagCard | null {
-  const row = db.$client
-    .prepare(
-      `select t.slug as slug, t.name as name, count(p.id) as count
-       from tags t
-       left join post_tags pt on pt.tag_id = t.id
-       left join posts p on p.id = pt.post_id and ${VISIBLE}
-       where t.slug = ?
-       group by t.id`,
-    )
-    .get(canonicalTagSlug(slug)) as TagCard | undefined;
-  return row ?? null;
+  return tagIndex(db).find((tag) => tag.slug === canonicalTagSlug(slug)) ?? null;
 }
 
 export function companyTopTags(db: Db, companySlug: string, limit = 10): TagCard[] {
@@ -366,12 +363,14 @@ export function companiesByTag(db: Db, tagSlug: string, limit = 12): CompanyCard
        join tags t on t.id = pt.tag_id
        join posts p on p.id = pt.post_id
        join companies c on c.id = p.company_id
-       where ${VISIBLE} and t.slug = ?
+       where ${VISIBLE} and t.slug in (${tagSlugs(tagSlug)
+         .map(() => "?")
+         .join(",")})
        group by c.id
        order by count(p.id) desc, c.name asc
        limit ?`,
     )
-    .all(tagSlug, limit) as CompanyCard[];
+    .all(...tagSlugs(tagSlug), limit) as CompanyCard[];
 }
 
 export function postYearsByFilters(
