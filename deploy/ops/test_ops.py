@@ -50,6 +50,10 @@ bun() {
     mkdir -p "$BOGUAN_OUT_DIR/server" "$BOGUAN_OUT_DIR/client"
     echo server > "$BOGUAN_OUT_DIR/server/entry.mjs"
     echo html > "$BOGUAN_OUT_DIR/client/index.html"
+    if [[ ${SCENARIO:-} == asset-overlap ]]; then
+      mkdir -p "$BOGUAN_OUT_DIR/client/_astro"
+      echo current > "$BOGUAN_OUT_DIR/client/_astro/Shared.css"
+    fi
     return 0
   fi
   if [[ ${SCENARIO:-} == crawl-fails && $* == *crawler* ]]; then return 1; fi
@@ -194,6 +198,17 @@ class OpsTests(unittest.TestCase):
         self.assertEqual((self.app / "dist").stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.app / "dist/REVISION").read_text(), "test-revision\n")
         self.assertEqual(len((self.app / ".ops/publish-times").read_text().split()), 1)
+
+    def test_publish_preserves_new_assets_when_previous_names_overlap(self):
+        assets = self.app / "releases/old/client/_astro"
+        assets.mkdir(parents=True)
+        (assets / "Shared.css").write_text("old")
+        (assets / "Legacy.css").write_text("legacy")
+        result = self.run_script("publish.sh", scenario="asset-overlap")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        target = self.app / os.readlink(self.app / "dist") / "client/_astro"
+        self.assertEqual((target / "Shared.css").read_text().strip(), "current")
+        self.assertEqual((target / "Legacy.css").read_text(), "legacy")
 
     def test_publish_carries_previous_hashed_assets(self):
         assets = self.app / "releases/old/client/_astro"
