@@ -453,14 +453,23 @@ python3() {
 }
 git() {
   case "$1" in
-    status|fetch|merge-base|cat-file) return 0 ;;
+    status)
+      if [[ ${SCENARIO:-} == checkout-dirty && -e $APP/.ops/current-revision ]]; then
+        printf ' M deploy/ops/deploy-ref.sh\n'
+      fi ;;
+    fetch|merge-base|cat-file) return 0 ;;
     bundle)
       if [[ $2 == list-heads ]]; then printf '%s HEAD\n' bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; fi ;;
     rev-parse)
       if [[ $2 == FETCH_HEAD ]]; then printf '%s\n' bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      elif [[ -e $APP/.ops/current-revision ]]; then cat "$APP/.ops/current-revision"
       else printf '%s\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi ;;
-    diff) [[ ${SCENARIO:-} != sensitive-change ]] ;;
-    checkout) echo "${!#}" >> "$APP/.ops/checkouts" ;;
+    diff)
+      [[ ${SCENARIO:-} != sensitive-change ]] || return 1
+      [[ ${SCENARIO:-} != checkout-dirty || $* != *--quiet* ]] ;;
+    checkout)
+      echo "${!#}" >> "$APP/.ops/checkouts"
+      echo "${!#}" > "$APP/.ops/current-revision" ;;
     *) return 1 ;;
   esac
 }
@@ -500,6 +509,15 @@ export -f git
         self.assertEqual(checkouts.read_text().splitlines(), [target, old_revision])
         self.assertEqual((self.app / 'dist/REVISION').read_text().strip(), old_revision)
         checkouts.unlink()
+        (self.app / '.ops/current-revision').unlink()
+        bundle.touch()
+        result = self.run_script(ops / 'deploy-ref.sh', target, scenario='checkout-dirty')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('检出不完整', result.stdout)
+        self.assertEqual((self.app / '.ops/steps').read_text().splitlines().count('publish'), 1)
+        self.assertEqual((self.app / 'dist/REVISION').read_text().strip(), old_revision)
+        checkouts.unlink()
+        (self.app / '.ops/current-revision').unlink()
         bundle.touch()
         result = self.run_script(ops / 'deploy-ref.sh', target)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
