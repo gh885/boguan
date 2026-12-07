@@ -96,14 +96,28 @@ async function findMainRun(sha: string): Promise<WorkflowRun | undefined> {
 }
 
 async function waitForChecks(prNumber: number): Promise<void> {
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    if (run("gh", ["pr", "checks", String(prNumber), "--watch", "--interval", "15"]) === 0) return;
-    const probe = capture("gh", ["pr", "checks", String(prNumber)]);
-    if (!`${probe.stdout}\n${probe.stderr}`.includes("no checks reported"))
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const probe = capture("gh", [
+      "pr",
+      "checks",
+      String(prNumber),
+      "--json",
+      "name,state,conclusion",
+    ]);
+    const checks = parseJson<Array<{ name: string; state: string; conclusion: string | null }>>(
+      probe.stdout,
+      [],
+    );
+    if (checks.length > 0 && checks.every((item) => item.state === "COMPLETED")) {
+      const green = checks.every(
+        (item) => item.conclusion === "SUCCESS" || item.conclusion === "SKIPPED",
+      );
+      if (green) return;
       fail("CI 未全绿，见 PR 页面");
+    }
     await sleep(10000);
   }
-  fail("等待 CI 注册超时");
+  fail("等待 CI 超时");
 }
 
 async function verifyPublic(base: string): Promise<void> {
