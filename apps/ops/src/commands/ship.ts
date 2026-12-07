@@ -90,6 +90,16 @@ async function findMainRun(sha: string): Promise<WorkflowRun | undefined> {
   return undefined;
 }
 
+async function waitForChecks(prNumber: number): Promise<void> {
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    if (run("gh", ["pr", "checks", String(prNumber), "--watch", "--interval", "15"]) === 0) return;
+    const probe = capture("gh", ["pr", "checks", String(prNumber)]);
+    if (!probe.stdout.includes("no checks reported")) fail("CI 未全绿，见 PR 页面");
+    await sleep(10000);
+  }
+  fail("等待 CI 注册超时");
+}
+
 async function verifyPublic(base: string): Promise<void> {
   const paths = ["/", `/search?q=${encodeURIComponent("性能")}`];
   for (const path of paths) {
@@ -228,7 +238,8 @@ async function main(): Promise<void> {
   }
   console.log(`[ship] PR #${pr.number}: ${pr.url}`);
 
-  mustRun("等待 CI", "gh", ["pr", "checks", String(pr.number), "--watch", "--interval", "15"]);
+  console.log("[ship] 等待 CI");
+  await waitForChecks(pr.number);
   mustRun("合并（squash）并删分支", "gh", [
     "pr",
     "merge",
