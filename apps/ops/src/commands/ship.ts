@@ -97,12 +97,17 @@ async function findMainRun(sha: string): Promise<WorkflowRun | undefined> {
 
 async function waitForChecks(prNumber: number): Promise<void> {
   for (let attempt = 0; attempt < 60; attempt += 1) {
-    const probe = capture("gh", ["pr", "checks", String(prNumber), "--json", "name,state,bucket"]);
-    const checks = parseJson<Array<{ name: string; state: string; bucket: string }>>(
-      probe.stdout,
-      [],
-    );
-    if (checks.length > 0 && checks.every((item) => item.state === "COMPLETED")) {
+    const probe = capture("gh", [
+      "pr",
+      "checks",
+      String(prNumber),
+      "--json",
+      "name,state,bucket,completedAt",
+    ]);
+    const checks = parseJson<
+      Array<{ name: string; state: string; bucket: string; completedAt: string | null }>
+    >(probe.stdout, []);
+    if (checks.length > 0 && checks.every((item) => item.completedAt)) {
       const green = checks.every((item) => item.bucket === "pass" || item.bucket === "skipping");
       if (green) return;
       fail("CI 未全绿，见 PR 页面");
