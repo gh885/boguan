@@ -23,7 +23,8 @@
     "db:metrics": "bun apps/ops/src/commands/metrics.ts",
     "product:metrics": "bun apps/ops/src/commands/product-metrics.ts",
     "db:fixture": "bun apps/ops/src/commands/fixture.ts",
-    "crawl": "bun apps/crawler/src/cli.ts"
+    "crawl": "bun apps/crawler/src/cli.ts",
+    "ship": "bun apps/ops/src/commands/ship.ts"
   },
   "dependencies": {},
   "devDependencies": {

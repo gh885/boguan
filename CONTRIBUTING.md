@@ -31,6 +31,15 @@ vpr build
 5. 仓库是公开的：不得提交凭证、真实公网 IP、实例 ID、bucket 名称或报警联系人组 ID。
    CI 的仓库卫生检查（`deploy/ops/test_ops.py`）会拦截；需要具体值时写占位符，真实值留在服务器配置。
 
+工作区干净且分支已提交后，一条命令跑完剩余交付流程：
+
+```bash
+vpr ship            # 本地检查 → 开 PR → 等 CI → squash 合并 → 等自动部署 → 公网探活
+vpr ship --dry-run  # 只打印计划（不跑检查、不开 PR）
+```
+
+中途任一步失败脚本即停，修复后在同一分支重跑 `vpr ship` 即可续跑（已有 PR 会被复用）。PR 若触及 `deploy/ops/` 运维脚本，服务端策略要求先 bootstrap：脚本会自动对齐检出并打开 SSH 会话，只需在提示时输入一次 sudo 密码。
+
 ## 新增数据源
 
 1. 先提 [数据源 Issue](https://github.com/gh885/boguan/issues/new?template=source-request.yml)，确认可抓性与合规性

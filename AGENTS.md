@@ -117,6 +117,8 @@ vpr dev stop           # 停止
 3. push 分支并通过 `gh pr create` 开 PR，等 CI 全绿后再合并（squash）
 4. 不要直接向 `main` 提交，也不要为了绕过检查而使用管理员权限
 
+日常交付用一键脚本 `vpr ship`（`apps/ops/src/commands/ship.ts`）：本地检查 → 开 PR → 等 CI → squash 合并 → 等部署 → 公网探活，任一步失败即停，重跑续跑。仅当部署被 MANUAL 策略拒绝（PR 触及 `deploy/ops/`）时，脚本打开 SSH 会话由人交互输入 sudo 密码跑 bootstrap，其余情况无人工步骤。
+
 ---
 
 ## 路由约定
