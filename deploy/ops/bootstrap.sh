@@ -113,6 +113,32 @@ cd "$APP"
 sudo mkdir -p releases
 sudo chown -R "$HUMAN_USER":boguan-ops "$APP"
 sudo chmod 2775 "$APP"
+sudo python3 - "$APP" "$HUMAN_USER" <<'PY'
+import grp
+import os
+from pathlib import Path
+import pwd
+import subprocess
+import sys
+
+app = Path(sys.argv[1])
+owner = pwd.getpwnam(sys.argv[2]).pw_uid
+group = grp.getgrnam("boguan-ops").gr_gid
+paths = subprocess.check_output(["git", "-c", f"safe.directory={app}", "-C", str(app), "ls-files", "-z"])
+directories = {app}
+for name in paths.decode().split("\0"):
+    if not name:
+        continue
+    path = app / name
+    if path.exists() and not path.is_symlink():
+        os.chown(path, owner, group)
+        os.chmod(path, path.stat().st_mode | 0o060)
+    directories.update(parent for parent in path.parents if parent == app or app in parent.parents)
+for directory in directories:
+    if directory.is_dir() and not directory.is_symlink():
+        os.chown(directory, owner, group)
+        os.chmod(directory, directory.stat().st_mode | 0o2070)
+PY
 # git 元数据：属主留人工账号（否则人工账号自己被 dubious-ownership 拦住），
 # 组权限给运维账号——发布要往 .git 里建对象、改写索引，靠组的写权限与 setgid 继承。
 sudo chown -R "$HUMAN_USER":boguan-ops "$APP/.git" 2>/dev/null || true
