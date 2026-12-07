@@ -157,6 +157,7 @@ CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月�
 
 `CI` 工作流的部署 job 依赖完整检查，只有 `main` push 且仓库变量 `BOGUAN_DEPLOY_ENABLED=true` 才执行。
 PR 只检查。main 的运行和生产部署均不取消进行中的发布，避免中断回滚。
+日常交付可用一键脚本 `vpr ship`（本地检查、开 PR、等 CI、合并、等部署与公网探活，见 CONTRIBUTING）。
 
 仓库需配置 secrets `BOGUAN_DEPLOY_HOST`、`BOGUAN_DEPLOY_USER`、`BOGUAN_DEPLOY_PORT`、
 `BOGUAN_DEPLOY_KEY`、`BOGUAN_DEPLOY_KNOWN_HOSTS`——敏感值（含主机地址与部署用户名）一律走 secret，
