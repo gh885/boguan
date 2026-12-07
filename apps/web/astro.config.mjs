@@ -9,11 +9,15 @@ import { site } from "./src/lib/site";
 
 const webDb = openWebDatabase();
 
+const allTags = tagIndex(webDb);
+
 const indexableTags = new Set(
-  tagIndex(webDb)
+  allTags
     .filter((tag) => isIndexableCollection(tag.count) && isTechnologyTag(tag.slug))
     .map((tag) => tag.slug),
 );
+
+const tagBySlugValue = new Map(allTags.map((tag) => [tag.slug, tag]));
 
 const indexableEditions = new Set(
   editionSummaries(webDb)
@@ -23,7 +27,7 @@ const indexableEditions = new Set(
 
 const redirects = Object.fromEntries(
   Object.entries(TAG_MERGES).flatMap(([oldSlug, slug]) => {
-    const target = tagIndex(webDb).find((tag) => tag.slug === slug);
+    const target = tagBySlugValue.get(slug);
     if (!target || target.count === 0) return [];
     return ["", "/en"].flatMap((prefix) =>
       Array.from({ length: Math.ceil(target.count / 20) }, (_, index) => {

@@ -9,6 +9,44 @@ function tagSlugs(slug: string): string[] {
   ];
 }
 
+interface ReadCache {
+  version: number;
+  entries: Map<string, unknown>;
+}
+
+const readCaches = new WeakMap<object, ReadCache>();
+
+function memoized<T>(db: Db, key: string, compute: () => T): T {
+  const client = db.$client;
+  if (!client.readonly) return compute();
+  let cache = readCaches.get(client);
+  if (!cache) {
+    cache = { version: -1, entries: new Map() };
+    readCaches.set(client, cache);
+  }
+  const version = client.pragma("data_version", { simple: true }) as unknown as number;
+  if (version !== cache.version) {
+    cache.version = version;
+    cache.entries.clear();
+  }
+  if (cache.entries.has(key)) return cache.entries.get(key) as T;
+  const value = compute();
+  if (cache.entries.size >= 8192) cache.entries.clear();
+  cache.entries.set(key, value);
+  return value;
+}
+
+function filterKey(filters: ListFilters): string {
+  return JSON.stringify([
+    filters.companySlug ?? null,
+    filters.tagSlug ?? null,
+    filters.year ?? null,
+    filters.hasCode ?? null,
+    filters.firstSeenFrom ?? null,
+    filters.firstSeenTo ?? null,
+  ]);
+}
+
 export interface PostCardTag {
   slug: string;
   name: string;
@@ -92,9 +130,9 @@ export function filterSql(filters: ListFilters): { where: string; params: (strin
   }
   if (filters.tagSlug) {
     const slugs = tagSlugs(filters.tagSlug);
-    clauses.push(`exists (
-       select 1 from post_tags pt join tags t on t.id = pt.tag_id
-       where pt.post_id = p.id and t.slug in (${slugs.map(() => "?").join(",")})
+    clauses.push(`p.id in (
+       select pt.post_id from post_tags pt join tags t on t.id = pt.tag_id
+       where t.slug in (${slugs.map(() => "?").join(",")})
      )`);
     params.push(...slugs);
   }
@@ -150,12 +188,14 @@ export function attachPostTags(rows: Omit<PostCard, "tags">[], db: Db): PostCard
 }
 
 export function countPosts(db: Db, filters: ListFilters = {}): number {
-  const { where, params } = filterSql(filters);
-  return (
-    db.$client
-      .prepare(`select count(*) as n ${fromFor(filters)} where ${VISIBLE} ${where}`)
-      .get(...params) as { n: number }
-  ).n;
+  return memoized(db, `count:${filterKey(filters)}`, () => {
+    const { where, params } = filterSql(filters);
+    return (
+      db.$client
+        .prepare(`select count(*) as n ${fromFor(filters)} where ${VISIBLE} ${where}`)
+        .get(...params) as { n: number }
+    ).n;
+  });
 }
 
 export function listPosts(
@@ -164,12 +204,14 @@ export function listPosts(
   options: PageOptions = {},
 ): Paged<PostCard> {
   const { limit, offset } = page(options);
-  const { where, params } = filterSql(filters);
-  const total = countPosts(db, filters);
-  const rows = db.$client
-    .prepare(`select ${CARD_COLUMNS} ${FROM} where ${VISIBLE} ${where} ${ORDER} limit ? offset ?`)
-    .all(...params, limit, offset) as Omit<PostCard, "tags">[];
-  return { items: attachPostTags(rows, db), total };
+  return memoized(db, `list:${filterKey(filters)}:${limit}:${offset}`, () => {
+    const { where, params } = filterSql(filters);
+    const total = countPosts(db, filters);
+    const rows = db.$client
+      .prepare(`select ${CARD_COLUMNS} ${FROM} where ${VISIBLE} ${where} ${ORDER} limit ? offset ?`)
+      .all(...params, limit, offset) as Omit<PostCard, "tags">[];
+    return { items: attachPostTags(rows, db), total };
+  });
 }
 
 export function latestPosts(db: Db, options: PageOptions = {}): Paged<PostCard> {
@@ -193,21 +235,23 @@ export interface EditionSummary {
 const EDITION_DAY_SQL = "+8 hours";
 
 export function editionSummaries(db: Db): EditionSummary[] {
-  const rows = db.$client
-    .prepare(
-      `select date(p.first_seen_at, '${EDITION_DAY_SQL}') as day, count(*) as count
+  return memoized(db, "editionSummaries", () => {
+    const rows = db.$client
+      .prepare(
+        `select date(p.first_seen_at, '${EDITION_DAY_SQL}') as day, count(*) as count
        from posts p
        where ${VISIBLE}
        group by day
        order by day desc`,
-    )
-    .all() as { day: string | null; count: number }[];
+      )
+      .all() as { day: string | null; count: number }[];
 
-  return rows.flatMap((row) => {
-    const number = row.day === null ? null : editionNumber(row.day);
-    return row.day !== null && number !== null && number >= 1
-      ? [{ number, day: row.day, count: row.count }]
-      : [];
+    return rows.flatMap((row) => {
+      const number = row.day === null ? null : editionNumber(row.day);
+      return row.day !== null && number !== null && number >= 1
+        ? [{ number, day: row.day, count: row.count }]
+        : [];
+    });
   });
 }
 
@@ -228,15 +272,20 @@ export function postsByYear(db: Db, year: number, options: PageOptions = {}): Pa
 }
 
 export function postYears(db: Db): { year: number; count: number }[] {
-  return db.$client
-    .prepare(
-      `select p.published_year as year, count(*) as count
+  return memoized(
+    db,
+    "postYears",
+    () =>
+      db.$client
+        .prepare(
+          `select p.published_year as year, count(*) as count
        from posts p
        where ${VISIBLE} and p.published_year is not null
        group by p.published_year
        order by p.published_year desc`,
-    )
-    .all() as { year: number; count: number }[];
+        )
+        .all() as { year: number; count: number }[],
+  );
 }
 
 export interface CompanyCard {
@@ -249,26 +298,36 @@ export interface CompanyCard {
 }
 
 export function companyCards(db: Db): CompanyCard[] {
-  return db.$client
-    .prepare(
-      `select c.slug as slug,
+  return memoized(
+    db,
+    "companyCards",
+    () =>
+      db.$client
+        .prepare(
+          `select c.slug as slug,
               c.name as name,
               c.name_en as nameEn,
               c.homepage as homepage,
               c.logo_url as logoUrl,
-              count(p.id) as count
+              coalesce(x.count, 0) as count
        from companies c
-       left join posts p on p.company_id = c.id and ${VISIBLE}
-       group by c.id
-       order by count(p.id) desc, c.name asc`,
-    )
-    .all() as CompanyCard[];
+       left join (
+         select p.company_id as companyId, count(*) as count
+         from posts p
+         where ${VISIBLE}
+         group by p.company_id
+       ) x on x.companyId = c.id
+       order by count desc, c.name asc`,
+        )
+        .all() as CompanyCard[],
+  );
 }
 
 export function companyBySlug(db: Db, slug: string): CompanyCard | null {
-  const row = db.$client
-    .prepare(
-      `select c.slug as slug,
+  return memoized(db, `companyBySlug:${JSON.stringify(slug)}`, () => {
+    const row = db.$client
+      .prepare(
+        `select c.slug as slug,
               c.name as name,
               c.name_en as nameEn,
               c.homepage as homepage,
@@ -278,9 +337,10 @@ export function companyBySlug(db: Db, slug: string): CompanyCard | null {
        left join posts p on p.company_id = c.id and ${VISIBLE}
        where c.slug = ?
        group by c.id`,
-    )
-    .get(slug) as CompanyCard | undefined;
-  return row ?? null;
+      )
+      .get(slug) as CompanyCard | undefined;
+    return row ?? null;
+  });
 }
 
 export interface SourceCoverage {
@@ -292,24 +352,26 @@ export interface SourceCoverage {
 }
 
 export function companySources(db: Db, companySlug: string): SourceCoverage[] {
-  const rows = db.$client
-    .prepare(`select s.name, s.adapter, s.enabled, s.blocked_at as blockedAt,
+  return memoized(db, `companySources:${JSON.stringify(companySlug)}`, () => {
+    const rows = db.$client
+      .prepare(`select s.name, s.adapter, s.enabled, s.blocked_at as blockedAt,
     (select max(r.finished_at) from crawl_runs r where r.source_id = s.id and r.status = 'ok') as lastSuccessfulAt
     from sources s join companies c on c.id = s.company_id where c.slug = ? order by s.priority, s.id`)
-    .all(companySlug) as {
-    name: string;
-    adapter: string;
-    enabled: number;
-    blockedAt: string | null;
-    lastSuccessfulAt: string | null;
-  }[];
-  return rows.map((row) => ({
-    name: row.name,
-    metadataOnly: row.adapter === "juejin",
-    lastSuccessfulAt: row.lastSuccessfulAt,
-    enabled: Boolean(row.enabled),
-    blocked: row.blockedAt !== null,
-  }));
+      .all(companySlug) as {
+      name: string;
+      adapter: string;
+      enabled: number;
+      blockedAt: string | null;
+      lastSuccessfulAt: string | null;
+    }[];
+    return rows.map((row) => ({
+      name: row.name,
+      metadataOnly: row.adapter === "juejin",
+      lastSuccessfulAt: row.lastSuccessfulAt,
+      enabled: Boolean(row.enabled),
+      blocked: row.blockedAt !== null,
+    }));
+  });
 }
 
 export interface TagCard {
@@ -319,25 +381,48 @@ export interface TagCard {
 }
 
 export function tagIndex(db: Db): TagCard[] {
-  const aliases = Object.entries(TAG_MERGES);
-  const canonical = `case t.slug ${aliases.map(() => "when ? then ?").join(" ")} else t.slug end`;
-  const rows = db.$client
-    .prepare(`select ${canonical} as slug, min(t.name) as name, count(distinct p.id) as count
+  return memoized(db, "tagIndex", () => {
+    const aliases = Object.entries(TAG_MERGES);
+    const canonical = `case t.slug ${aliases.map(() => "when ? then ?").join(" ")} else t.slug end`;
+    const rows = db.$client
+      .prepare(`select ${canonical} as slug, min(t.name) as name, count(distinct p.id) as count
     from tags t join post_tags pt on pt.tag_id = t.id
     join posts p on p.id = pt.post_id and ${VISIBLE}
     group by 1 order by count desc, name asc`)
-    .all(...aliases.flat()) as TagCard[];
-  return rows.map((row) => ({ ...row, name: canonicalTagName(row.slug, row.name) }));
+      .all(...aliases.flat()) as TagCard[];
+    return rows.map((row) => ({ ...row, name: canonicalTagName(row.slug, row.name) }));
+  });
 }
 
 export function tagBySlug(db: Db, slug: string): TagCard | null {
-  return tagIndex(db).find((tag) => tag.slug === canonicalTagSlug(slug)) ?? null;
+  return memoized(db, `tagBySlug:${JSON.stringify(slug)}`, () => {
+    const canonical = canonicalTagSlug(slug);
+    const slugs = tagSlugs(slug);
+    const row = db.$client
+      .prepare(
+        `select min(t.name) as name, count(distinct p.id) as count
+       from tags t join post_tags pt on pt.tag_id = t.id
+       join posts p on p.id = pt.post_id and ${VISIBLE}
+       where t.slug in (${slugs.map(() => "?").join(",")})`,
+      )
+      .get(...slugs) as { name: string | null; count: number } | undefined;
+    if (!row || row.name === null) return null;
+    return {
+      slug: canonical,
+      name: canonicalTagName(canonical, row.name),
+      count: row.count,
+    };
+  });
 }
 
 export function companyTopTags(db: Db, companySlug: string, limit = 10): TagCard[] {
-  return db.$client
-    .prepare(
-      `select t.slug as slug, t.name as name, count(p.id) as count
+  return memoized(
+    db,
+    `companyTopTags:${JSON.stringify([companySlug, limit])}`,
+    () =>
+      db.$client
+        .prepare(
+          `select t.slug as slug, t.name as name, count(p.id) as count
        from post_tags pt
        join tags t on t.id = pt.tag_id
        join posts p on p.id = pt.post_id
@@ -346,14 +431,17 @@ export function companyTopTags(db: Db, companySlug: string, limit = 10): TagCard
        group by t.id
        order by count(p.id) desc, t.name asc
        limit ?`,
-    )
-    .all(companySlug, limit) as TagCard[];
+        )
+        .all(companySlug, limit) as TagCard[],
+  );
 }
 
 export function companiesByTag(db: Db, tagSlug: string, limit = 12): CompanyCard[] {
-  return db.$client
-    .prepare(
-      `select c.slug as slug,
+  return memoized(db, `companiesByTag:${JSON.stringify([tagSlug, limit])}`, () => {
+    const slugs = tagSlugs(tagSlug);
+    return db.$client
+      .prepare(
+        `select c.slug as slug,
               c.name as name,
               c.name_en as nameEn,
               c.homepage as homepage,
@@ -363,51 +451,64 @@ export function companiesByTag(db: Db, tagSlug: string, limit = 12): CompanyCard
        join tags t on t.id = pt.tag_id
        join posts p on p.id = pt.post_id
        join companies c on c.id = p.company_id
-       where ${VISIBLE} and t.slug in (${tagSlugs(tagSlug)
-         .map(() => "?")
-         .join(",")})
+       where ${VISIBLE} and t.slug in (${slugs.map(() => "?").join(",")})
        group by c.id
        order by count(p.id) desc, c.name asc
        limit ?`,
-    )
-    .all(...tagSlugs(tagSlug), limit) as CompanyCard[];
+      )
+      .all(...slugs, limit) as CompanyCard[];
+  });
 }
 
 export function postYearsByFilters(
   db: Db,
   filters: ListFilters = {},
 ): { year: number; count: number }[] {
-  const { where, params } = filterSql(filters);
-  return db.$client
-    .prepare(
-      `select p.published_year as year, count(*) as count
+  return memoized(db, `postYearsByFilters:${filterKey(filters)}`, () => {
+    const { where, params } = filterSql(filters);
+    return db.$client
+      .prepare(
+        `select p.published_year as year, count(*) as count
        ${fromFor(filters)}
        where ${VISIBLE} ${where} and p.published_year is not null
        group by p.published_year
        order by p.published_year desc`,
-    )
-    .all(...params) as { year: number; count: number }[];
+      )
+      .all(...params) as { year: number; count: number }[];
+  });
 }
 
 export function topTags(db: Db, limit = 12): TagCard[] {
-  return db.$client
-    .prepare(
-      `select t.slug as slug, t.name as name, count(p.id) as count
-       from tags t
-       join post_tags pt on pt.tag_id = t.id
-       join posts p on p.id = pt.post_id
-       where ${VISIBLE}
-       group by t.id
-       order by count(p.id) desc, t.name asc
+  return memoized(
+    db,
+    `topTags:${limit}`,
+    () =>
+      db.$client
+        .prepare(
+          `select t.slug as slug, t.name as name, x.count as count
+       from (
+         select pt.tag_id as tagId, count(*) as count
+         from post_tags pt
+         join posts p on p.id = pt.post_id
+         where ${VISIBLE}
+         group by pt.tag_id
+       ) x
+       join tags t on t.id = x.tagId
+       order by x.count desc, t.name asc
        limit ?`,
-    )
-    .all(limit) as TagCard[];
+        )
+        .all(limit) as TagCard[],
+  );
 }
 
 export function topTagsByYear(db: Db, year: number, limit = 8): TagCard[] {
-  return db.$client
-    .prepare(
-      `select t.slug as slug, t.name as name, count(p.id) as count
+  return memoized(
+    db,
+    `topTagsByYear:${JSON.stringify([year, limit])}`,
+    () =>
+      db.$client
+        .prepare(
+          `select t.slug as slug, t.name as name, count(p.id) as count
        from tags t
        join post_tags pt on pt.tag_id = t.id
        join posts p on p.id = pt.post_id
@@ -415,14 +516,19 @@ export function topTagsByYear(db: Db, year: number, limit = 8): TagCard[] {
        group by t.id
        order by count(p.id) desc, t.name asc
        limit ?`,
-    )
-    .all(year, limit) as TagCard[];
+        )
+        .all(year, limit) as TagCard[],
+  );
 }
 
 export function topCompaniesByYear(db: Db, year: number, limit = 6): CompanyCard[] {
-  return db.$client
-    .prepare(
-      `select c.slug as slug,
+  return memoized(
+    db,
+    `topCompaniesByYear:${JSON.stringify([year, limit])}`,
+    () =>
+      db.$client
+        .prepare(
+          `select c.slug as slug,
               c.name as name,
               c.name_en as nameEn,
               c.homepage as homepage,
@@ -434,8 +540,9 @@ export function topCompaniesByYear(db: Db, year: number, limit = 6): CompanyCard
        group by c.id
        order by count(p.id) desc, c.name asc
        limit ?`,
-    )
-    .all(year, limit) as CompanyCard[];
+        )
+        .all(year, limit) as CompanyCard[],
+  );
 }
 
 export interface SiteStats {
@@ -446,23 +553,25 @@ export interface SiteStats {
 }
 
 export function siteStats(db: Db): SiteStats {
-  const row = db.$client
-    .prepare(
-      `select count(*) as posts,
+  return memoized(db, "siteStats", () => {
+    const row = db.$client
+      .prepare(
+        `select count(*) as posts,
               count(distinct p.company_id) as companies,
               count(distinct p.published_year) as years
        from posts p
        where ${VISIBLE}`,
-    )
-    .get() as { posts: number; companies: number; years: number };
-  const tags = (
-    db.$client
-      .prepare(
-        `select count(distinct pt.tag_id) as n
+      )
+      .get() as { posts: number; companies: number; years: number };
+    const tags = (
+      db.$client
+        .prepare(
+          `select count(distinct pt.tag_id) as n
          from post_tags pt join posts p on p.id = pt.post_id
          where ${VISIBLE}`,
-      )
-      .get() as { n: number }
-  ).n;
-  return { posts: row.posts, companies: row.companies, tags, years: row.years };
+        )
+        .get() as { n: number }
+    ).n;
+    return { posts: row.posts, companies: row.companies, tags, years: row.years };
+  });
 }

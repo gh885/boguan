@@ -1,16 +1,23 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "bun:test";
 import { checkFts, deletePostFts, upsertPostFts } from "./maintenance/fts";
 import {
+  countPosts,
   latestPosts,
   editionSummaries,
   postYears,
   postsByEdition,
   postsByTag,
   postsByYear,
+  tagBySlug,
 } from "./queries/posts";
 import { searchPosts } from "./queries/search";
-import { companies, crawlJobs, posts, sources, tagAliases, tags } from "./schema";
+import { companies, crawlJobs, postTags, posts, sources, tagAliases, tags } from "./schema";
+import { openDatabase, openReadonlyDatabase } from "./connection";
+import { migrateDatabase } from "./migrate";
 import { freshDb } from "./testing";
 import type { Db } from "./connection";
 import { segment, toMatchQuery } from "@boguan/search";
@@ -406,5 +413,42 @@ describe("期页（按期归属，不按发布时间）", () => {
     const { post } = seed(db, { firstSeenAt: "2026-10-31T03:00:00.000Z" });
     db.update(posts).set({ isVisible: false }).where(eq(posts.id, post.id)).run();
     expect(editionSummaries(db)).toEqual([]);
+  });
+});
+
+describe("只读查询缓存", () => {
+  it("外部连接写入后缓存失效，tagBySlug 与直查一致", () => {
+    const dir = mkdtempSync(join(tmpdir(), "boguan-read-cache-"));
+    const path = join(dir, "test.db");
+    const writer = openDatabase(path);
+    try {
+      migrateDatabase(writer);
+      const first = seed(writer);
+      const tag = writer
+        .insert(tags)
+        .values({ slug: "react-js", name: "ReactJS" })
+        .returning()
+        .get();
+      writer.insert(postTags).values({ postId: first.post.id, tagId: tag.id }).run();
+
+      const reader = openReadonlyDatabase(path);
+      try {
+        expect(countPosts(reader)).toBe(1);
+        expect(tagBySlug(reader, "react-js")).toEqual({ slug: "react", name: "React", count: 1 });
+        expect(tagBySlug(reader, "react")).toEqual({ slug: "react", name: "React", count: 1 });
+        expect(tagBySlug(reader, "不存在的标签")).toBeNull();
+
+        const second = seed(writer, { title: "缓存失效后的第二篇", contentHash: "hash-cache-2" });
+        writer.insert(postTags).values({ postId: second.post.id, tagId: tag.id }).run();
+
+        expect(countPosts(reader)).toBe(2);
+        expect(tagBySlug(reader, "react-js")).toEqual({ slug: "react", name: "React", count: 2 });
+      } finally {
+        reader.$client.close();
+      }
+    } finally {
+      writer.$client.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
