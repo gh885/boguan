@@ -107,7 +107,11 @@ async function waitForChecks(prNumber: number): Promise<void> {
     const checks = parseJson<
       Array<{ name: string; state: string; bucket: string; completedAt: string | null }>
     >(probe.stdout, []);
-    if (checks.length > 0 && checks.every((item) => item.completedAt)) {
+    if (
+      checks.length > 0 &&
+      checks.some((item) => item.name === "检查与构建") &&
+      checks.every((item) => item.completedAt)
+    ) {
       const green = checks.every((item) => item.bucket === "pass" || item.bucket === "skipping");
       if (green) return;
       fail("CI 未全绿，见 PR 页面");
