@@ -6,6 +6,7 @@ import { join } from "node:path";
 interface RunResult {
   status: number;
   stdout: string;
+  stderr: string;
 }
 
 interface PrInfo {
@@ -32,7 +33,11 @@ function capture(command: string, argv: string[]): RunResult {
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
-  return { status: result.status ?? 1, stdout: (result.stdout ?? "").trim() };
+  return {
+    status: result.status ?? 1,
+    stdout: (result.stdout ?? "").trim(),
+    stderr: (result.stderr ?? "").trim(),
+  };
 }
 
 function run(command: string, argv: string[]): number {
@@ -94,7 +99,8 @@ async function waitForChecks(prNumber: number): Promise<void> {
   for (let attempt = 0; attempt < 24; attempt += 1) {
     if (run("gh", ["pr", "checks", String(prNumber), "--watch", "--interval", "15"]) === 0) return;
     const probe = capture("gh", ["pr", "checks", String(prNumber)]);
-    if (!probe.stdout.includes("no checks reported")) fail("CI 未全绿，见 PR 页面");
+    if (!`${probe.stdout}\n${probe.stderr}`.includes("no checks reported"))
+      fail("CI 未全绿，见 PR 页面");
     await sleep(10000);
   }
   fail("等待 CI 注册超时");
