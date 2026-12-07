@@ -1,14 +1,31 @@
 import { segment } from "@boguan/search";
 import type { Db } from "../connection";
 
+type Statement = {
+  run: (...params: unknown[]) => unknown;
+};
+
+const ftsStatements = new WeakMap<object, { del: Statement; ins: Statement }>();
+
+function statementsOf(db: Db): { del: Statement; ins: Statement } {
+  const existing = ftsStatements.get(db.$client);
+  if (existing) return existing;
+  const created = {
+    del: db.$client.prepare("delete from posts_fts where rowid = ?") as unknown as Statement,
+    ins: db.$client.prepare(
+      "insert into posts_fts (rowid, title_tokens, body_tokens) values (?, ?, ?)",
+    ) as unknown as Statement,
+  };
+  ftsStatements.set(db.$client, created);
+  return created;
+}
+
 export function deletePostFts(db: Db, postId: number): void {
-  db.$client.prepare("delete from posts_fts where rowid = ?").run(postId);
+  statementsOf(db).del.run(postId);
 }
 
 function insertPostFts(db: Db, postId: number, title: string, body: string): void {
-  db.$client
-    .prepare("insert into posts_fts (rowid, title_tokens, body_tokens) values (?, ?, ?)")
-    .run(postId, segment(title), segment(body));
+  statementsOf(db).ins.run(postId, segment(title), segment(body));
 }
 
 export function upsertPostFts(db: Db, postId: number, title: string, body: string): void {
