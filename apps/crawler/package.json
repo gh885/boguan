@@ -15,7 +15,7 @@
     "cheerio": "^1.2.0",
     "domhandler": "^6.0.1",
     "drizzle-orm": "^0.45.4",
-    "effect": "^4.1.7",
+    "effect": "^4.2.0",
     "robots-parser": "^3.1.2",
     "rss-parser": "^3.13.0"
   },
