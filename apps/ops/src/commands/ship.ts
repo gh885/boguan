@@ -58,7 +58,7 @@ function gitCapture(argv: string[]): string {
 
 function parseJson<T>(text: string, fallback: T): T {
   try {
-    return JSON.parse(text || "null") as T;
+    return (JSON.parse(text || "null") as T | null) ?? fallback;
   } catch {
     return fallback;
   }
@@ -96,14 +96,35 @@ async function findMainRun(sha: string): Promise<WorkflowRun | undefined> {
 }
 
 async function waitForChecks(prNumber: number): Promise<void> {
-  for (let attempt = 0; attempt < 24; attempt += 1) {
-    if (run("gh", ["pr", "checks", String(prNumber), "--watch", "--interval", "15"]) === 0) return;
-    const probe = capture("gh", ["pr", "checks", String(prNumber)]);
-    if (!`${probe.stdout}\n${probe.stderr}`.includes("no checks reported"))
-      fail("CI 未全绿，见 PR 页面");
+  let nonGreenStreak = 0;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const probe = capture("gh", [
+      "pr",
+      "checks",
+      String(prNumber),
+      "--json",
+      "name,state,bucket,completedAt",
+    ]);
+    const checks = parseJson<
+      Array<{ name: string; state: string; bucket: string; completedAt: string | null }>
+    >(probe.stdout, []);
+    if (
+      checks.length > 0 &&
+      checks.some((item) => item.name === "检查与构建") &&
+      checks.every((item) => item.completedAt)
+    ) {
+      const green = checks.every((item) => item.bucket === "pass" || item.bucket === "skipping");
+      if (green) return;
+      nonGreenStreak += 1;
+      if (nonGreenStreak >= 3) {
+        fail(`CI 未全绿：${checks.map((item) => `${item.name}=${item.bucket}`).join(", ")}`);
+      }
+    } else {
+      nonGreenStreak = 0;
+    }
     await sleep(10000);
   }
-  fail("等待 CI 注册超时");
+  fail("等待 CI 超时");
 }
 
 async function verifyPublic(base: string): Promise<void> {
