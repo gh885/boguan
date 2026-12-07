@@ -28,7 +28,7 @@ function fail(message: string): never {
 
 function capture(command: string, argv: string[]): RunResult {
   const result = spawnSync(command, argv, {
-    shell: true,
+    shell: command === "vp",
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
   });
@@ -36,7 +36,7 @@ function capture(command: string, argv: string[]): RunResult {
 }
 
 function run(command: string, argv: string[]): number {
-  const result = spawnSync(command, argv, { shell: true, stdio: "inherit" });
+  const result = spawnSync(command, argv, { shell: command === "vp", stdio: "inherit" });
   return result.status ?? 1;
 }
 
