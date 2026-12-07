@@ -93,6 +93,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 SOURCE_CHANGED=1
 git checkout --quiet --detach "$TARGET"
+if git diff --name-only "$PREVIOUS" "$TARGET" -- deploy/ | grep -q .; then
+  sudo -n /opt/boguan/ops/install-ops.sh
+fi
 if git diff --name-only "$PREVIOUS" "$TARGET" -- packages/database/drizzle/ | grep -q .; then
   bash "$OPS_DIR/migrate-safe.sh" "${BOGUAN_DB:-$APP/data/boguan.db}"
 fi

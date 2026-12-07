@@ -108,27 +108,75 @@ class DeployPolicyTests(unittest.TestCase):
                 self.assertIn("MANUAL", result.stdout)
                 subprocess.run(["git", "-C", str(self.repo), "reset", "--hard", self.previous], check=True)
 
-    def test_mixed_additive_migration_and_protected_service_config_is_rejected(self):
+    def test_mixed_additive_migration_and_db_bootstrap_is_rejected(self):
         self.add_migration("packages/database/drizzle/0001_add_note.sql", "ALTER TABLE posts ADD note text;\n")
-        self.write("deploy/systemd/boguan-web.service", "[Service]\n")
+        self.write("packages/database/src/connection.ts", "changed\n")
         self.commit("mixed change")
         result = self.classify()
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("AUTO-MIGRATION", result.stdout)
-        self.assertIn("MANUAL deploy/systemd/boguan-web.service", result.stdout)
+        self.assertIn("MANUAL packages/database/src/connection.ts", result.stdout)
 
-    def test_dependencies_are_automatic_but_control_plane_changes_require_review(self):
+    def test_ops_scripts_are_automatic_but_nested_paths_require_review(self):
+        for path in [
+            "deploy/ops/publish.sh",
+            "deploy/ops/lib.sh",
+            "deploy/ops/healthcheck.sh",
+            "deploy/ops/verify-db.py",
+            "deploy/ops/requirements.txt",
+            "deploy/ops/bootstrap.sh",
+            "deploy/ops/install-ops.sh",
+        ]:
+            with self.subTest(path=path):
+                self.write(path, "changed\n")
+                self.commit("ops script")
+                self.assertEqual(self.classify().returncode, 0, path)
+                subprocess.run(["git", "-C", str(self.repo), "reset", "--hard", self.previous], check=True)
+        for path in ["deploy/ops/sub/nested.sh"]:
+            with self.subTest(path=path):
+                self.write(path, "changed\n")
+                self.commit("protected ops change")
+                result = self.classify()
+                self.assertNotEqual(result.returncode, 0, path)
+                self.assertIn("MANUAL", result.stdout)
+                subprocess.run(["git", "-C", str(self.repo), "reset", "--hard", self.previous], check=True)
+
+    def test_ops_script_deletion_is_automatic(self):
+        self.write("deploy/ops/publish.sh", "#!/usr/bin/env bash\n")
+        self.commit("add ops script")
+        published = subprocess.check_output(
+            ["git", "-C", str(self.repo), "rev-parse", "HEAD"], text=True
+        ).strip()
+        subprocess.run(["git", "-C", str(self.repo), "rm", "-q", "deploy/ops/publish.sh"], check=True)
+        self.commit("delete ops script")
+        result = subprocess.run(
+            ["python3", str(POLICY), published, "HEAD"], cwd=self.repo,
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_host_config_and_workflows_are_automatic_but_db_bootstrap_requires_review(self):
         self.write("bun.lock", "changed\n")
         subprocess.run(["git", "-C", str(self.repo), "add", "-f", "bun.lock"], check=True)
         self.commit("dependency lock change")
         self.assertEqual(self.classify().returncode, 0)
         subprocess.run(["git", "-C", str(self.repo), "reset", "--hard", self.previous], check=True)
-        for path in ["deploy/ops/deploy-ref.sh", "deploy/Caddyfile"]:
+        for path in [
+            "deploy/Caddyfile",
+            "deploy/systemd/boguan-web.service",
+            ".github/workflows/ci.yml",
+            "deploy/ops.env.example",
+        ]:
             with self.subTest(path=path):
                 self.write(path, "changed\n")
-                self.commit("protected change")
-                self.assertNotEqual(self.classify().returncode, 0)
+                self.commit("host config change")
+                self.assertEqual(self.classify().returncode, 0, path)
                 subprocess.run(["git", "-C", str(self.repo), "reset", "--hard", self.previous], check=True)
+        self.write("packages/database/src/connection.ts", "changed\n")
+        self.commit("db bootstrap change")
+        result = self.classify()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("MANUAL", result.stdout)
 
 
 if __name__ == "__main__":

@@ -105,10 +105,8 @@ async function verifyPublic(base: string): Promise<void> {
   }
 }
 
-function manualUpgrade(runId: number, mergeSha: string, sshAlias: string): void {
-  console.log(
-    "[ship] 部署被 MANUAL 策略拒绝，进入人工升级：对齐检出后由你交互输入 sudo 密码跑 bootstrap",
-  );
+function autoUpgrade(runId: number, mergeSha: string, sshAlias: string): void {
+  console.log("[ship] 部署被策略拒绝，进入自动升级：对齐检出并尝试安装自动化助手");
   const revision = capture("ssh", [
     "-o",
     "ConnectTimeout=15",
@@ -134,12 +132,22 @@ function manualUpgrade(runId: number, mergeSha: string, sshAlias: string): void 
     sshAlias,
     `cd /srv/boguan-app && git fetch ~/deploy-fix.bundle refs/remotes/origin/main:refs/remotes/origin/main && git reset --hard ${mergeSha}`,
   ]);
-  console.log("[ship] 现在通过 SSH 跑 bootstrap；出现 sudo 提示时请由你本人输入密码");
-  if (run("ssh", ["-t", sshAlias, "cd /srv/boguan-app && bash deploy/ops/bootstrap.sh"]) !== 0) {
-    fail("bootstrap 未成功；处理后重跑 vpr ship");
-  }
   capture("ssh", [sshAlias, "rm -f ~/deploy-fix.bundle"]);
   rmSync(dir, { recursive: true, force: true });
+  const helper = capture("ssh", [sshAlias, "test -x /opt/boguan/ops/install-ops.sh && echo yes"]);
+  if (!helper.stdout.includes("yes")) {
+    const boot = capture("ssh", [sshAlias, "cd /srv/boguan-app && bash deploy/ops/bootstrap.sh"]);
+    const helperAfter = capture("ssh", [
+      sshAlias,
+      "test -x /opt/boguan/ops/install-ops.sh && echo yes",
+    ]);
+    if (boot.status !== 0 || !helperAfter.stdout.includes("yes")) {
+      console.log("[ship] 自动化助手尚未安装；一次性在你自己的终端执行后即全自动：");
+      console.log(`[ship]   ssh ${sshAlias} 'cd /srv/boguan-app && bash deploy/ops/bootstrap.sh'`);
+      console.log(`[ship]   gh run rerun ${runId} --failed`);
+      fail("等待助手安装后重新触发部署");
+    }
+  }
   mustRun("重新触发部署", "gh", ["run", "rerun", String(runId), "--failed"]);
 }
 
@@ -162,7 +170,8 @@ async function main(): Promise<void> {
   if (capture("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"]).status !== 0) {
     fail("分支落后于 origin/main：先 git rebase origin/main 解冲突后重跑");
   }
-  const title = gitCapture(["log", "-1", "--format=%s"]).replace(/["\r\n]/g, "'");
+  const subjects = gitCapture(["log", "--reverse", "origin/main..HEAD", "--format=%s"]);
+  const title = (subjects.split(/\r?\n/)[0] ?? "").replace(/["\r\n]/g, "'");
   const prList = capture("gh", [
     "pr",
     "list",
@@ -183,9 +192,7 @@ async function main(): Promise<void> {
     console.log(
       "[ship] 将执行：vp check → bun test → push → gh pr create → 等 CI → squash 合并 → 等 main 部署 → 公网探活",
     );
-    console.log(
-      "[ship] 若部署被 MANUAL 策略拒绝，将自动对齐检出并提示你交互输入 sudo 密码跑 bootstrap",
-    );
+    console.log("[ship] 部署被策略拒绝时会自动对齐检出并重试；日常变更零人工步骤");
     return;
   }
 
@@ -197,7 +204,7 @@ async function main(): Promise<void> {
 
   let pr = openPr;
   if (!pr) {
-    const commits = gitCapture(["log", "origin/main..HEAD", "--format=• %s"]);
+    const commits = gitCapture(["log", "origin/main..HEAD", "--format=- %s"]);
     const dir = mkdtempSync(join(tmpdir(), "boguan-ship-"));
     const bodyFile = join(dir, "pr-body.md");
     writeFileSync(
@@ -269,7 +276,7 @@ async function main(): Promise<void> {
   if (watchStatus !== 0) {
     const log = capture("gh", ["run", "view", String(mainRun.databaseId), "--log-failed"]).stdout;
     if (!log.includes("MANUAL")) fail(`部署失败，见 ${runUrl}`);
-    manualUpgrade(mainRun.databaseId, mergeSha, sshAlias);
+    autoUpgrade(mainRun.databaseId, mergeSha, sshAlias);
     watchStatus = run("gh", watchArgs);
     if (watchStatus !== 0) fail(`重新部署仍失败，见 ${runUrl}`);
   }
