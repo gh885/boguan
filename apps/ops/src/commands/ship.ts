@@ -109,7 +109,6 @@ async function waitForChecks(prNumber: number): Promise<void> {
       Array<{ name: string; state: string; bucket: string; completedAt: string | null }>
     >(probe.stdout, []);
     if (
-      checks.length > 0 &&
       checks.some((item) => item.name === "检查与构建") &&
       checks.every((item) => item.completedAt)
     ) {
