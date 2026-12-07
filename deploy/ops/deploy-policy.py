@@ -93,7 +93,15 @@ def classify(previous, target):
             manual.append((path, "重命名或复制文件需人工核验发布语义"))
             continue
         if path.startswith(".github/workflows/"):
-            manual.append((path, "CI/CD 控制面变更需人工审批"))
+            continue
+        elif (
+            path.startswith("deploy/ops/")
+            and (
+                (pure.parent == PurePosixPath("deploy/ops") and pure.suffix in {".sh", ".py"})
+                or path == "deploy/ops/requirements.txt"
+            )
+        ):
+            continue
         elif path.startswith("deploy/ops/") and path not in {
             "deploy/ops/test_ops.py",
             "deploy/ops/test_deploy_policy.py",
@@ -107,7 +115,7 @@ def classify(previous, target):
             "deploy/ops.env.example",
             "deploy/ossutilconfig.example",
         }:
-            manual.append((path, "部署控制面、权限或主机配置变更需人工审批"))
+            continue
         elif path.startswith("packages/database/drizzle/meta/") and pure.name == "_journal.json":
             if not previous_journal_valid or not journal_append_valid or not sql_paths or not sql_paths.issubset(journal_paths):
                 manual.append((path, "迁移 journal 必须保留历史并仅登记本次新增迁移"))

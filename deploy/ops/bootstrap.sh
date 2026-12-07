@@ -89,7 +89,7 @@ sudo rm -f /etc/systemd/system/boguan-daily.service /etc/systemd/system/boguan-d
 # 只有本项目白名单；不改动服务器上其它项目或管理员的 sudo 规则。
 TEMP=$(mktemp)
 trap 'rm -f -- "$TEMP"' EXIT
-printf '%s\n' 'boguan-ops ALL=(root) NOPASSWD: /usr/bin/systemctl restart boguan-web, /usr/bin/systemctl stop boguan-web, /usr/bin/systemctl start boguan-web, /usr/bin/systemctl reset-failed boguan-web, /usr/bin/systemctl restart caddy, /usr/bin/systemctl start boguan-deploy@*.service, /usr/bin/systemctl reset-failed boguan-deploy@*.service, /usr/bin/systemctl restart fail2ban, /usr/bin/fail2ban-client -t' > "$TEMP"
+printf '%s\n' 'boguan-ops ALL=(root) NOPASSWD: /usr/bin/systemctl restart boguan-web, /usr/bin/systemctl stop boguan-web, /usr/bin/systemctl start boguan-web, /usr/bin/systemctl reset-failed boguan-web, /usr/bin/systemctl restart caddy, /usr/bin/systemctl start boguan-deploy@*.service, /usr/bin/systemctl reset-failed boguan-deploy@*.service, /usr/bin/systemctl restart fail2ban, /usr/bin/fail2ban-client -t, /opt/boguan/ops/install-ops.sh' > "$TEMP"
 sudo visudo -cf "$TEMP"
 sudo install -m 440 -o root -g root "$TEMP" /etc/sudoers.d/boguan-ops
 sudo rm -f /etc/sudoers.d/boguan-xun

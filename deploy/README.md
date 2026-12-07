@@ -133,10 +133,10 @@ sudo systemctl reload caddy
 `bootstrap.sh` 幂等安装脚本、systemd 单元、项目专用 sudo 白名单与账号；保留数据、私有配置，
 将首次实体 `dist` 迁入 releases，并启动基础定时器。它不修改其它项目和管理员的 sudo 规则。
 
-代码更新经 PR 与 CI 后，普通应用、数据库查询和已批准的低风险运维检查脚本由 Actions 按完整 SHA 自动发布。
-部署侧策略在发布锁内重新检查差异；过期、分叉、依赖清单、迁移控制机制、部署接收器、systemd、Caddy、私有配置及未知高风险路径不得越过策略。
+代码更新经 PR 与 CI 后，普通应用、数据库查询与 `deploy/` 配置（运维脚本、systemd 单元、Caddyfile，见 ADR 0005）由 Actions 按完整 SHA 自动发布；部署助手 `install-ops.sh` 在切换前把配置应用到 `/opt/boguan/ops`、systemd 与 Caddy。
+部署侧策略在发布锁内重新检查差异；过期、分叉、依赖清单删除、迁移与数据库启动机制变更、未通过安全分类的迁移及未知高风险路径不得越过策略。
 
-CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月提出升级 PR。部署 Action 使用只读 `GITHUB_TOKEN`、受限 SSH 密钥与严格 known_hosts 校验；部署并发不取消在途发布。需要改变 CI/CD 本身、部署入口或人工升级范围时，先通过人工审查和服务器 `bootstrap.sh` 安装，不由候选发布代码自行批准。
+CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月提出升级 PR。部署 Action 使用只读 `GITHUB_TOKEN`、受限 SSH 密钥与严格 known_hosts 校验；部署并发不取消在途发布。需要改变 CI/CD 本身或部署入口时同样走 PR 审查与 CI，合并后随发布生效（见 ADR 0005）。
 
 ### 自动兼容迁移
 
@@ -147,9 +147,9 @@ CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月�
 依赖清单和 workspace 包依赖可随普通发布自动升级：发布脚本从目标 SHA 的 Git archive 创建独立 release 源码副本，在该副本执行 frozen-lockfile 安装，并验证 `better-sqlite3` 与 `@node-rs/jieba` 可在 Linux 原生加载；构建产物、源码和 node_modules 都留在同一版本目录，旧版本依赖不被改写，失败时切回旧 release。只有 release 安装、原生加载、构建和探活全通过才完成切换。不得从共享工作区安装或提前替换当前依赖。
 自动升级依赖后，Web 以 release 内依赖运行；抓取、`check.ts` 等日常命令仍用仓库根的共享 node_modules，直到下一次人工升级执行 `bun install` 对齐锁文件。已安装的旧依赖通常仍能运行新代码；若新代码引入了新依赖，daily 会明确失败并触发告警，按人工升级步骤处理。
 
-破坏性迁移、未通过安全分类的 SQL、迁移执行机制、systemd、sudoers、Caddy、私有配置与部署接收器变更仍需人工审批。不得通过提升部署账号通用 sudo 权限来绕过分类。
+破坏性迁移、未通过安全分类的 SQL、迁移执行机制与数据库启动机制变更仍被策略拒绝（生产版本不变，修正后重新发布）。不得通过提升部署账号通用 sudo 权限来绕过分类。
 
-首次启用新版部署策略时，先在服务器从经审查提交检出代码、执行 `bash deploy/ops/bootstrap.sh` 安装新的 `deploy-policy.py` / `migrate-safe.sh`，确认服务与计时器正常，再设置 `BOGUAN_DEPLOY_ENABLED=true`。策略拒绝会令 Actions 部署 job 失败、生产版本保持不变；先看 Actions 输出中的具体 `MANUAL` 路径，再走人工升级步骤。暂停自动发布可设 `BOGUAN_DEPLOY_ENABLED=false`；重新启用前确认没有部署单元在运行且 `dist/REVISION` 与服务器检出 SHA 一致。
+首次启用新版部署策略时，先在服务器从经审查提交检出代码、执行 `bash deploy/ops/bootstrap.sh` 安装新的 `deploy-policy.py` / `migrate-safe.sh`，确认服务与计时器正常，再设置 `BOGUAN_DEPLOY_ENABLED=true`。切换到 ADR 0005 的全自动应用同样只需一次 bootstrap（安装部署助手与其 sudoers 条目），之后 `deploy/` 配置变更随部署自动应用、无人工步骤；策略拒绝会令 Actions 部署 job 失败、生产版本保持不变，先看 Actions 输出中的具体 `MANUAL` 路径修正后重新发布。暂停自动发布可设 `BOGUAN_DEPLOY_ENABLED=false`；重新启用前确认没有部署单元在运行且 `dist/REVISION` 与服务器检出 SHA 一致。
 
 `publish.sh`、抓取、探活与自动部署使用同一把发布锁。抓取与发布争锁时等待最多 10 分钟，探活与发布仍立即失败——5 分钟一轮的探针不该把每日抓取挤掉。外部部署调用不得与在线迁移并行；数据库备份保留在 `/var/backups/boguan`，包含敏感的运行数据库，权限为 0600，按恢复策略保管。
 
@@ -173,7 +173,7 @@ Actions 检出完整历史，确认 main 仍指向该 SHA，生成 Git bundle �
 GitHub 不使用 fixture 产物部署，服务器按真实数据库构建，避免 CI 的四条样例数据覆盖线上页面。
 
 常规页面、组件、业务逻辑与文档改动、依赖清单与锁文件、以及满足上文条件的兼容迁移可自动上线。
-运维脚本（除测试与外部探测）、systemd、Caddy、私有配置模板与迁移执行机制由 `deploy-policy.py`
+迁移执行与启动机制、未知路径等拒绝项由 `deploy-policy.py`
 分类为需人工审批：CI 的「部署变更策略」job 给出 `MANUAL` 分类与 Step Summary，部署 job 的预检
 在同一分类上失败并令 CI 变红，服务器在发布锁内用同一策略文件兜底复核，不启动发布单元、不触发服务器告警。
 升级期间可设 `BOGUAN_DEPLOY_ENABLED=false` 暂停新的部署 job。
