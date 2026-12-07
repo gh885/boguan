@@ -58,7 +58,7 @@ function gitCapture(argv: string[]): string {
 
 function parseJson<T>(text: string, fallback: T): T {
   try {
-    return JSON.parse(text || "null") as T;
+    return (JSON.parse(text || "null") as T | null) ?? fallback;
   } catch {
     return fallback;
   }
