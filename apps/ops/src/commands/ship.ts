@@ -96,6 +96,7 @@ async function findMainRun(sha: string): Promise<WorkflowRun | undefined> {
 }
 
 async function waitForChecks(prNumber: number): Promise<void> {
+  let nonGreenStreak = 0;
   for (let attempt = 0; attempt < 60; attempt += 1) {
     const probe = capture("gh", [
       "pr",
@@ -114,7 +115,12 @@ async function waitForChecks(prNumber: number): Promise<void> {
     ) {
       const green = checks.every((item) => item.bucket === "pass" || item.bucket === "skipping");
       if (green) return;
-      fail("CI 未全绿，见 PR 页面");
+      nonGreenStreak += 1;
+      if (nonGreenStreak >= 3) {
+        fail(`CI 未全绿：${checks.map((item) => `${item.name}=${item.bucket}`).join(", ")}`);
+      }
+    } else {
+      nonGreenStreak = 0;
     }
     await sleep(10000);
   }
