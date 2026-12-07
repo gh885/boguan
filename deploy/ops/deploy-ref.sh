@@ -17,7 +17,13 @@ if [[ ${1:-} == --ssh ]]; then
   UPLOAD=$(mktemp "$APP/.ops/incoming/upload-XXXXXX")
   FINAL_BUNDLE="$APP/.ops/incoming/$TARGET.bundle"
   trap 'rm -f -- "$UPLOAD"' EXIT
-  [[ ! -e $FINAL_BUNDLE ]] || { log '该提交已有待处理 bundle'; exit 1; }
+  if [[ -e $FINAL_BUNDLE ]]; then
+    if systemctl is-active --quiet "$UNIT"; then
+      log '该提交已有待处理 bundle'
+      exit 1
+    fi
+    rm -f -- "$FINAL_BUNDLE"
+  fi
   timeout 120 head -c 52428801 > "$UPLOAD"
   [[ $(stat -c %s "$UPLOAD") -le 52428800 ]] || { log '代码包超过 50 MiB'; exit 1; }
   git bundle verify "$UPLOAD" >/dev/null 2>&1
@@ -54,10 +60,10 @@ if [[ -n ${GITHUB_SHA:-} && $TARGET != "$GITHUB_SHA" ]]; then
   log '目标 SHA 与 Actions 运行 SHA 不一致'
   exit 1
 fi
-[[ -z $(git status --porcelain) ]] || { log '工作区存在改动，拒绝部署'; exit 1; }
 BUNDLE="$APP/.ops/incoming/$TARGET.bundle"
-[[ -f $BUNDLE ]] || { log '缺少 Actions 代码包'; exit 1; }
 trap 'rm -f -- "$BUNDLE"' EXIT
+[[ -z $(git status --porcelain) ]] || { log '工作区存在改动，拒绝部署'; exit 1; }
+[[ -f $BUNDLE ]] || { log '缺少 Actions 代码包'; exit 1; }
 git bundle verify "$BUNDLE" >/dev/null 2>&1
 [[ $(git bundle list-heads "$BUNDLE" HEAD) == "$TARGET HEAD" ]] || { log '代码包与提交不符'; exit 1; }
 git fetch --no-write-fetch-head --quiet "$BUNDLE" HEAD
