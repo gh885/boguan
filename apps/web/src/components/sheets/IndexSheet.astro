@@ -1,10 +1,11 @@
 ---
-import { PostCard } from "@boguan/database/web-read";
+import { indexableTagSlugs, openWebDatabase, type PostCard } from "@boguan/database/web-read";
 import { contentLang as contentLangOf, formatDate, localizePath, useTranslations } from "../../lib/i18n";
-import { companyDisplayName } from "../../lib/i18n/company";
+import { companyDisplayName, companyZhLang, contentZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
 import {
 	isSearchHref,
+	type BreadcrumbItem,
 	type IndexEmptyAction,
 	type IndexFacetGroup,
 	type IndexRailModule,
@@ -23,6 +24,7 @@ interface Props {
   title: string;
   titleLang?: string;
   facts?: string[];
+  breadcrumbs?: readonly BreadcrumbItem[];
   current?: PaperSection;
   posts: PostCard[];
   total: number;
@@ -54,6 +56,7 @@ const {
   title,
   titleLang,
   facts = [],
+  breadcrumbs = [],
   current,
   posts,
   total,
@@ -80,6 +83,7 @@ const {
 } = Astro.props;
 
 const t = useTranslations(locale);
+const indexableTags = indexableTagSlugs(openWebDatabase());
 const emptyText = emptyBody ?? t("search.noQuery.body");
 const startNumber = (page - 1) * pageSize + 1;
 const pad = total >= 100 ? 3 : 2;
@@ -103,6 +107,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 			title={title}
 			titleLang={titleLang}
 			facts={facts}
+			breadcrumbs={breadcrumbs}
 			clearHref={clearHref}
 			clearLabel={clearLabel}
 		/>
@@ -176,21 +181,25 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 									{ name: post.companyName, nameEn: post.companyNameEn },
 									locale,
 								);
+								const companyLang = companyZhLang(locale, post.companyNameEn);
 								const companyHref = localizePath(`/company/${post.companySlug}`, locale);
+								const entryTags = post.tags
+									.filter((tag) => indexableTags.has(tag.slug))
+									.slice(0, 3);
 								return (
 									<li class="index-entry">
 										<span class="index-entry-num" aria-hidden="true">
 											{numberFor(index)}
 										</span>
-										<div class="index-entry-body">
+										<article class="index-entry-body">
 											<h2 class="index-entry-title" lang={contentLang}>
 												<a href={post.url} data-original-link target="_blank" rel="noopener noreferrer">
 													{post.title}
 												</a>
 											</h2>
 											<p class="index-entry-meta">
-												<a href={companyHref}>{companyName}</a>
-                                                {titleHitIds && <span class="index-dot">{t(titleHitIds.includes(post.id) ? "search.hit.title" : "search.hit.index")}</span>}
+												<a href={companyHref} lang={companyLang}>{companyName}</a>
+												{titleHitIds && <span class="index-dot">{t(titleHitIds.includes(post.id) ? "search.hit.title" : "search.hit.index")}</span>}
 												{post.readingMinutes !== null && (
 													<span class="index-dot">
 														{t("card.readingTime", { minutes: post.readingMinutes })}
@@ -212,7 +221,21 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 													{post.summary}
 												</p>
 											)}
-										</div>
+											{entryTags.length > 0 && (
+												<ul class="index-entry-tags" aria-label={t("card.tags")}>
+													{entryTags.map((tag) => (
+														<li>
+															<a
+																href={localizePath(`/tag/${tag.slug}`, locale)}
+																lang={contentZhLang(locale)}
+															>
+																{tag.name}
+															</a>
+														</li>
+													))}
+												</ul>
+											)}
+										</article>
 									</li>
 								);
 							})}
@@ -250,7 +273,14 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 												<a
 													class:list={{ "is-active": link.active }}
 													href={link.href}
-													rel={isSearchHref(link.href) ? "nofollow" : undefined}
+													target={link.external ? "_blank" : undefined}
+													rel={
+														link.external
+															? "noopener noreferrer"
+															: isSearchHref(link.href)
+																? "nofollow"
+																: undefined
+													}
 													aria-current={link.active ? "true" : undefined}
 												>
 													<span class="index-rail-link" lang={link.lang}>
@@ -277,6 +307,6 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 			}
 		</div>
 
-		<PaperFooter locale={locale} note={footerNote} />
+		<PaperFooter locale={locale} note={footerNote} navYearsHref={navYearsHref} />
 	</div>
 </div>

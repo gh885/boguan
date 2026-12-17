@@ -2,5 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /search
 Disallow: /en/search
+Disallow: /api/
 
 Sitemap: https://boguan.org.cn/sitemap-index.xml

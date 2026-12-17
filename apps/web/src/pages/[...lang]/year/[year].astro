@@ -1,11 +1,27 @@
 ---
-import { openWebDatabase, postYears, postsByYear, topCompaniesByYear, topTagsByYear } from "@boguan/database/web-read";
+import {
+	openWebDatabase,
+	postYears,
+	postsByYear,
+	siteFreshness,
+	topCompaniesByYear,
+	topTagsByYear,
+} from "@boguan/database/web-read";
+import { isTechnologyTag } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import YearView from "../../../components/views/YearView.astro";
 import { localizePath, localeRoutes, useTranslations, withProps } from "../../../lib/i18n";
+import { companyDisplayName } from "../../../lib/i18n/company";
 import type { Locale } from "../../../lib/i18n/config";
-import { INDEX_PAGE_SIZE, pageCount, secondPageHref } from "../../../lib/sheet";
+import { yearMetaDescription, yearMetaTitle } from "../../../lib/seo-meta";
+import {
+	INDEX_PAGE_SIZE,
+	pageCount,
+	secondPageHref,
+	toJsonLdBreadcrumbs,
+	type BreadcrumbItem,
+} from "../../../lib/sheet";
 import { localizedAbsoluteUrl } from "../../../lib/site";
 import { collectionJsonLd } from "../../../lib/structured-data";
 
@@ -30,11 +46,24 @@ if (!yearRow) throw new Error(`年份不存在：${year}`);
 const topTags = topTagsByYear(db, year, 6);
 const topCompanies = topCompaniesByYear(db, year, 5);
 const { items, total } = postsByYear(db, year, { limit: INDEX_PAGE_SIZE });
+const freshness = siteFreshness(db);
 const totalPages = pageCount(total, INDEX_PAGE_SIZE);
 const navYearsHref = localizePath(`/year/${year}`, locale);
-const title = t("meta.year.title", { year });
-const description = t("meta.year.description", { year });
+const title = yearMetaTitle(t, locale, year, total);
+const description = yearMetaDescription(t, locale, {
+	year,
+	count: total,
+	companies: topCompanies.slice(0, 3).map((company) => companyDisplayName(company, locale)),
+	topics: topTags
+		.filter((tag) => isTechnologyTag(tag.slug))
+		.slice(0, 3)
+		.map((tag) => tag.name),
+});
 const pageTwoHref = secondPageHref(`/year/${year}`, totalPages, locale);
+const breadcrumbs: BreadcrumbItem[] = [
+	{ label: t("breadcrumb.home"), href: localizePath("/", locale) },
+	{ label: t("year.heading", { year }), href: localizePath(`/year/${year}`, locale) },
+];
 ---
 
 <BaseLayout
@@ -46,7 +75,12 @@ const pageTwoHref = secondPageHref(`/year/${year}`, totalPages, locale);
 		name: title,
 		description,
 		url: localizedAbsoluteUrl(`/year/${year}`, locale),
+		inLanguage: locale,
 		items,
+		total,
+		dateModified: freshness.yearLastMod[year] ?? freshness.latestActivityAt,
+		breadcrumbs: toJsonLdBreadcrumbs(breadcrumbs),
+		temporalCoverage: String(year),
 	})}
 >
 	<YearView
@@ -60,6 +94,7 @@ const pageTwoHref = secondPageHref(`/year/${year}`, totalPages, locale);
 		page={1}
 		totalPages={totalPages}
 		nextHref={pageTwoHref}
+		breadcrumbs={breadcrumbs}
 		navYearsHref={navYearsHref}
 	/>
 </BaseLayout>

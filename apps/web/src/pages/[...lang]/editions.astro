@@ -1,5 +1,5 @@
 ---
-import { editionSummaries, openWebDatabase, postYears } from "@boguan/database/web-read";
+import { editionSummaries, openWebDatabase, postYears, siteFreshness } from "@boguan/database/web-read";
 import { editionDay } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import DirectorySheet from "../../components/sheets/DirectorySheet.astro";
@@ -14,7 +14,8 @@ import {
 	useTranslations,
 } from "../../lib/i18n";
 import type { Locale } from "../../lib/i18n/config";
-import { yearsNavHref } from "../../lib/sheet";
+import { editionsMetaDescription } from "../../lib/seo-meta";
+import { toJsonLdBreadcrumbs, yearsNavHref, type BreadcrumbItem } from "../../lib/sheet";
 import { localizedAbsoluteUrl } from "../../lib/site";
 import { collectionJsonLd } from "../../lib/structured-data";
 
@@ -30,6 +31,7 @@ const db = openWebDatabase();
 
 const summaries = editionSummaries(db);
 const years = postYears(db);
+const freshness = siteFreshness(db);
 const navYearsHref = yearsNavHref(years, locale);
 
 const totalPosts = summaries.reduce((sum, row) => sum + row.count, 0);
@@ -55,7 +57,14 @@ for (const row of summaries) {
 }
 
 const title = t("meta.editions.title");
-const description = t("meta.editions.description");
+const description = editionsMetaDescription(t, locale, {
+	issues: summaries.length,
+	posts: totalPosts,
+});
+const breadcrumbs: BreadcrumbItem[] = [
+	{ label: t("breadcrumb.home"), href: localizePath("/", locale) },
+	{ label: t("nav.editions"), href: localizePath("/editions", locale) },
+];
 ---
 
 <BaseLayout
@@ -66,8 +75,17 @@ const description = t("meta.editions.description");
 		name: title,
 		description,
 		url: localizedAbsoluteUrl("/editions", locale),
-		numberOfItems: summaries.length,
-		materialType: "PublicationIssue",
+		inLanguage: locale,
+		total: summaries.length,
+		dateModified: freshness.latestActivityAt,
+		breadcrumbs: toJsonLdBreadcrumbs(breadcrumbs),
+		items: summaries.slice(0, 30).map((entry) => ({
+			title: t("meta.edition.title", {
+				number: formatNumber(locale, entry.number),
+				date: formatDate(editionDay(entry.number) ?? entry.day, locale),
+			}),
+			url: localizedAbsoluteUrl(`/edition/${entry.number}`, locale),
+		})),
 	})}
 >
 	<DirectorySheet
@@ -80,6 +98,7 @@ const description = t("meta.editions.description");
 			formatCount(locale, "articles", totalPosts),
 		]}
 		description={t("edition.allDescription")}
+		breadcrumbs={breadcrumbs}
 		navYearsHref={navYearsHref}
 	>
 		{groups.length > 0 ? (
@@ -108,7 +127,7 @@ const description = t("meta.editions.description");
 													{t("edition.issue", { number: formatNumber(locale, entry.number) })} ·{" "}
 													{formatDate(day, locale)}
 												</span>
-                                                <span class="directory-count">{formatCount(locale, "articles", entry.count)}</span>
+												<span class="directory-count">{formatCount(locale, "articles", entry.count)}</span>
 											</a>
 										</li>
 									);

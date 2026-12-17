@@ -1,14 +1,24 @@
 ---
-import { countPosts, latestPosts, openWebDatabase, postYears, tagIndex } from "@boguan/database/web-read";
-import { editionNumberAt, editionRange, isIndexableCollection, isTechnologyTag } from "@boguan/domain";
+import {
+	companyCards,
+	countPosts,
+	latestPosts,
+	openWebDatabase,
+	postYears,
+	siteFreshness,
+	siteStats,
+	tagIndex,
+} from "@boguan/database/web-read";
+import { editionNumberAt, editionRange, isIndexableTag } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import HomeNewspaper from "../../components/sheets/HomeNewspaper.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
-import { localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
+import { localeRoutes, useTranslations } from "../../lib/i18n";
 import type { Locale } from "../../lib/i18n/config";
+import { homeMetaDescription } from "../../lib/seo-meta";
 import { PAGE_SIZE, pageCount, secondPageHref, searchHref, yearsNavHref } from "../../lib/sheet";
+import { canonicalUrl, localizedAbsoluteUrl } from "../../lib/site";
 import { homeJsonLd } from "../../lib/structured-data";
-import { site } from "../../lib/site";
 
 export const getStaticPaths = (() => localeRoutes()) satisfies GetStaticPaths;
 
@@ -20,11 +30,16 @@ const { locale } = Astro.props;
 const t = useTranslations(locale);
 
 const db = openWebDatabase();
+const stats = siteStats(db);
+const freshness = siteFreshness(db);
 const { items, total } = latestPosts(db, { limit: PAGE_SIZE });
 const [lead, ...latest] = items;
 const topics = tagIndex(db)
-	.filter((tag) => isIndexableCollection(tag.count) && isTechnologyTag(tag.slug))
+	.filter((tag) => isIndexableTag(tag.slug, tag.count))
 	.slice(0, 3);
+const teams = companyCards(db)
+	.filter((company) => company.count > 0)
+	.slice(0, 8);
 const years = postYears(db);
 const navYearsHref = yearsNavHref(years, locale);
 
@@ -38,8 +53,13 @@ const editionNew = editionWindow
 			firstSeenTo: editionWindow.endIso,
 		})
 	: 0;
-const description = t("meta.home.description");
+const description = homeMetaDescription(t, locale, {
+	companies: stats.companies,
+	posts: stats.posts,
+	topics: topics.map((topic) => topic.name),
+});
 const nextHref = secondPageHref("/", totalPages, locale);
+const pageUrl = localizedAbsoluteUrl("/", locale);
 ---
 
 <BaseLayout
@@ -47,19 +67,23 @@ const nextHref = secondPageHref("/", totalPages, locale);
 	title={t("meta.home.title")}
 	description={description}
 	nextHref={nextHref}
-	jsonLd={homeJsonLd(
+	jsonLd={homeJsonLd({
 		items,
+		total,
+		name: t("home.latestIndex"),
 		description,
-		t("home.latestIndex"),
-		new URL(searchHref(locale), site.url).href,
-		locale,
-	)}
+		url: pageUrl,
+		searchUrl: canonicalUrl(searchHref(locale)),
+		inLanguage: locale,
+		dateModified: freshness.latestActivityAt,
+	})}
 >
 	<HomeNewspaper
 		locale={locale}
 		items={latest}
 		lead={lead}
 		topics={topics}
+		teams={teams}
 		page={1}
 		totalPages={totalPages}
 		nextHref={nextHref}

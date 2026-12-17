@@ -158,6 +158,47 @@ body:has(.paper-page) .skip-link {
   letter-spacing: 0.14em;
 }
 
+.paper-breadcrumb {
+  margin: 0 0 0.45rem;
+  font-size: 0.75rem;
+  color: var(--home-muted);
+}
+
+.paper-breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.paper-breadcrumb li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.paper-breadcrumb li + li::before {
+  content: "/";
+  color: var(--home-rule);
+}
+
+.paper-breadcrumb a {
+  color: var(--home-muted);
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.paper-breadcrumb a:hover {
+  color: var(--home-red);
+}
+
+.paper-breadcrumb [aria-current="page"] {
+  color: var(--home-ink-soft);
+}
+
 .paper-headrow {
   display: flex;
   flex-wrap: wrap;

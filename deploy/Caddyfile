@@ -1,6 +1,12 @@
 boguan.org.cn {
 	encode zstd gzip
 
+	@trailing_slash {
+		path_regexp strip ^(/.*[^/]+)/+$
+		not path /en/ /search/ /en/search/ /api/*
+	}
+	redir @trailing_slash {re.strip.1} permanent
+
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
@@ -8,6 +14,14 @@ boguan.org.cn {
 		Content-Security-Policy "frame-ancestors 'none'"
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=()"
 	}
+
+	header /_astro/* Cache-Control "public, max-age=31536000, immutable"
+
+	@brand_assets path /og.png /favicon.ico /favicon.svg /site.webmanifest /opensearch.xml /en/opensearch.xml
+	header @brand_assets Cache-Control "public, max-age=86400, stale-while-revalidate=604800"
+
+	@discovery_docs path /robots.txt /sitemap-index.xml /sitemap-0.xml /llms.txt /rss.xml /en/rss.xml /company/*/rss.xml /en/company/*/rss.xml
+	header @discovery_docs Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
 
 	log {
 		output file /var/log/caddy/boguan-access.json {

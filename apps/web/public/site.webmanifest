@@ -1,0 +1,22 @@
+{
+  "name": "博观 · 中文技术团队工程博客索引",
+  "short_name": "博观",
+  "description": "国内互联网公司技术团队工程博客索引，按公司、技术标签、年份浏览并支持检索，阅读时跳转原文。",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#efe6d3",
+  "theme_color": "#efe6d3",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/favicon.ico",
+      "sizes": "48x48",
+      "type": "image/x-icon"
+    }
+  ]
+}

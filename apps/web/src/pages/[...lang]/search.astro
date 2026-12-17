@@ -1,11 +1,11 @@
 ---
-import { companyBySlug, companyCards, tagIndex, latestPosts, listPosts, openWebDatabase, postYears, searchPosts, tagBySlug, topTags, type PostCard as PostCardData } from "@boguan/database/web-read";
+import { companyBySlug, companyCards, tagIndex, latestPosts, listPosts, openWebDatabase, postYears, searchPosts, tagBySlug, type PostCard as PostCardData } from "@boguan/database/web-read";
 export const prerender = false;
 
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import IndexSheet from "../../components/sheets/IndexSheet.astro";
-import { INDEX_PAGE_SIZE, pageCount, pageOffset, searchHref, tagsRail, yearsNavHref, type IndexEmptyAction, type IndexFacetGroup, type IndexFacetItem, type IndexRailModule } from "../../lib/sheet";
-import { isTechnologyTag, canonicalTagSlug } from "@boguan/domain";
+import { INDEX_PAGE_SIZE, pageCount, pageOffset, searchHref, tagsRail, yearsNavHref, type BreadcrumbItem, type IndexEmptyAction, type IndexFacetGroup, type IndexFacetItem, type IndexRailModule } from "../../lib/sheet";
+import { isIndexableTag, canonicalTagSlug } from "@boguan/domain";
 import { companyDisplayName, companyZhLang, contentZhLang } from "../../lib/i18n/company";
 import { formatCount, localizePath, resolveLocale, useTranslations } from "../../lib/i18n";
 
@@ -142,7 +142,8 @@ const clearHref = q
 	? searchHref(locale, { company: companySlug, tag: tagSlug, year, has_code: hasCode })
 	: undefined;
 
-const hotTags = topTags(db, 8);
+const allTags = tagIndex(db);
+const hotTags = allTags.filter((entry) => isIndexableTag(entry.slug, entry.count)).slice(0, 8);
 
 const rail: IndexRailModule[] = [
 	tagsRail(t, locale, hotTags, { title: t("search.hotTags"), allLabel: t("nav.viewAllTags"), hideCounts: true }, base),
@@ -183,7 +184,11 @@ if (year !== undefined) searchHidden.year = String(year);
 if (hasCode) searchHidden.has_code = "1";
 if (sort === "latest") searchHidden.sort = sort;
 const filterCompanies = companyCards(db).filter((entry) => entry.count > 0);
-const filterTags = tagIndex(db).filter((entry) => isTechnologyTag(entry.slug) && (entry.count >= 3 || entry.slug === tagSlug));
+const filterTags = allTags.filter((entry) => isIndexableTag(entry.slug, entry.count) || entry.slug === tagSlug);
+const breadcrumbs: BreadcrumbItem[] = [
+	{ label: t("breadcrumb.home"), href: localizePath("/", locale) },
+	{ label: t("meta.search.title"), href: searchHref(locale) },
+];
 
 const prevHref = page > 1 ? searchHref(locale, { ...base, page: page - 1 }) : undefined;
 const nextHref =
@@ -203,6 +208,7 @@ const nextHref =
 		kicker={t("index.kicker.search")}
 		title={visibleTitle}
 		facts={facts}
+		breadcrumbs={breadcrumbs}
 		posts={posts}
 		total={total}
 		page={page}

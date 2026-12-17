@@ -1,14 +1,15 @@
 ---
-import { companyCards, openWebDatabase, postYears } from "@boguan/database/web-read";
+import { companyCards, openWebDatabase, postYears, siteFreshness } from "@boguan/database/web-read";
 import type { GetStaticPaths } from "astro";
 import DirectorySheet from "../../components/sheets/DirectorySheet.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { formatCount, localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
 import { companyDisplayName, companyZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
+import { companiesMetaDescription } from "../../lib/seo-meta";
+import { toJsonLdBreadcrumbs, yearsNavHref, type BreadcrumbItem } from "../../lib/sheet";
 import { localizedAbsoluteUrl } from "../../lib/site";
 import { collectionJsonLd } from "../../lib/structured-data";
-import { yearsNavHref } from "../../lib/sheet";
 
 export const getStaticPaths = (() => localeRoutes()) satisfies GetStaticPaths;
 
@@ -20,11 +21,20 @@ const { locale } = Astro.props;
 const t = useTranslations(locale);
 const db = openWebDatabase();
 const companies = companyCards(db);
+const freshness = siteFreshness(db);
 const totalPosts = companies.reduce((sum, company) => sum + company.count, 0);
 const years = postYears(db);
 const navYearsHref = yearsNavHref(years, locale);
 const url = localizedAbsoluteUrl("/companies", locale);
-const description = t("meta.companies.description");
+const description = companiesMetaDescription(t, locale, {
+	companies: companies.length,
+	posts: totalPosts,
+	topCompanies: companies.slice(0, 4).map((company) => companyDisplayName(company, locale)),
+});
+const breadcrumbs: BreadcrumbItem[] = [
+	{ label: t("breadcrumb.home"), href: localizePath("/", locale) },
+	{ label: t("nav.companies"), href: localizePath("/companies", locale) },
+];
 ---
 
 <BaseLayout
@@ -35,6 +45,10 @@ const description = t("meta.companies.description");
 		name: t("companies.title"),
 		description,
 		url,
+		inLanguage: locale,
+		total: companies.length,
+		dateModified: freshness.latestActivityAt,
+		breadcrumbs: toJsonLdBreadcrumbs(breadcrumbs),
 		items: companies.map((company) => ({
 			title: companyDisplayName(company, locale),
 			url: localizedAbsoluteUrl(`/company/${company.slug}`, locale),
@@ -51,6 +65,7 @@ const description = t("meta.companies.description");
 			formatCount(locale, "articles", totalPosts),
 		]}
 		description={t("directory.companiesNote")}
+		breadcrumbs={breadcrumbs}
 		navYearsHref={navYearsHref}
 	>
 		{

@@ -1,18 +1,30 @@
 ---
-import { companyBySlug, companyCards, companyTopTags, openWebDatabase, postYearsByFilters, postsByCompany } from "@boguan/database/web-read";
+import {
+	companyBySlug,
+	companyCards,
+	companyTopTags,
+	openWebDatabase,
+	postYearsByFilters,
+	postsByCompany,
+	siteFreshness,
+} from "@boguan/database/web-read";
+import { isIndexableCollection, isTechnologyTag } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import BaseLayout from "../../../../../layouts/BaseLayout.astro";
 import CompanyView from "../../../../../components/views/CompanyView.astro";
 import { localizePath, useTranslations, withPageSuffix } from "../../../../../lib/i18n";
-import { companyDisplayName } from "../../../../../lib/i18n/company";
+import { companyDisplayName, companyZhLang } from "../../../../../lib/i18n/company";
 import type { Locale } from "../../../../../lib/i18n/config";
+import { companyMetaDescription, pagedMetaDescription } from "../../../../../lib/seo-meta";
 import {
 	INDEX_PAGE_SIZE,
 	pageCount,
 	pageOffset,
 	pagePath,
 	pagedRoutes,
+	toJsonLdBreadcrumbs,
 	yearsNavHref,
+	type BreadcrumbItem,
 } from "../../../../../lib/sheet";
 import { localizedAbsoluteUrl } from "../../../../../lib/site";
 import { collectionJsonLd } from "../../../../../lib/structured-data";
@@ -40,32 +52,76 @@ if (!company) throw new Error(`公司不存在：${slug}`);
 
 const topTags = companyTopTags(db, slug, 8);
 const years = postYearsByFilters(db, { companySlug: slug });
+const offset = pageOffset(page, INDEX_PAGE_SIZE);
 const { items, total } = postsByCompany(db, slug, {
 	limit: INDEX_PAGE_SIZE,
-	offset: pageOffset(page, INDEX_PAGE_SIZE),
+	offset,
 });
+const freshness = siteFreshness(db);
 const totalPages = pageCount(total, INDEX_PAGE_SIZE);
 const navYearsHref = yearsNavHref(years, locale);
 const name = companyDisplayName(company, locale);
-const title = withPageSuffix(t, t("meta.company.title", { name }), page);
-const description = withPageSuffix(t, t("meta.company.description", { name }), page);
+const techTopics = topTags
+	.filter((tag) => isTechnologyTag(tag.slug))
+	.slice(0, 3)
+	.map((tag) => tag.name);
+const baseTitle = t("meta.company.title", { name });
+const title = withPageSuffix(t, baseTitle, page);
+const description = pagedMetaDescription(t, locale, {
+	baseTitle,
+	page,
+	itemTitles: items.map((item) => item.title),
+	fallback: companyMetaDescription(t, locale, {
+		name,
+		count: total,
+		years,
+		topics: techTopics,
+	}),
+});
 
+const currentPath = pagePath(`/company/${slug}`, page);
 const prevHref = localizePath(pagePath(`/company/${slug}`, page - 1), locale);
 const nextHref =
 	page < totalPages ? localizePath(pagePath(`/company/${slug}`, page + 1), locale) : undefined;
+const breadcrumbs: BreadcrumbItem[] = [
+	{ label: t("breadcrumb.home"), href: localizePath("/", locale) },
+	{ label: t("nav.companies"), href: localizePath("/companies", locale) },
+	{
+		label: name,
+		href: localizePath(`/company/${slug}`, locale),
+		lang: companyZhLang(locale, company.nameEn),
+	},
+	{ label: t("home.page", { page }), href: localizePath(currentPath, locale) },
+];
+const companyFeed = {
+	title: t("feed.companyTitle", { name }),
+	href: localizePath(`/company/${slug}/rss.xml`, locale),
+};
 ---
 
 <BaseLayout
 	locale={locale}
 	title={title}
 	description={description}
+	noindex={!isIndexableCollection(total)}
 	prevHref={prevHref}
 	nextHref={nextHref}
+	extraFeeds={[companyFeed]}
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: localizedAbsoluteUrl(pagePath(`/company/${slug}`, page), locale),
+		url: localizedAbsoluteUrl(currentPath, locale),
+		inLanguage: locale,
 		items,
+		total,
+		positionOffset: offset,
+		dateModified: freshness.companyLastMod[slug] ?? freshness.latestActivityAt,
+		breadcrumbs: toJsonLdBreadcrumbs(breadcrumbs),
+		aboutCompany: {
+			name: company.name,
+			alternateName: company.nameEn,
+			homepage: company.homepage,
+		},
 	})}
 >
 	<CompanyView
@@ -79,6 +135,7 @@ const nextHref =
 		totalPages={totalPages}
 		prevHref={prevHref}
 		nextHref={nextHref}
+		breadcrumbs={breadcrumbs}
 		navYearsHref={navYearsHref}
 	/>
 </BaseLayout>

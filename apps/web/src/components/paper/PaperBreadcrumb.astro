@@ -1,0 +1,38 @@
+---
+import { useTranslations } from "../../lib/i18n";
+import type { Locale } from "../../lib/i18n/config";
+import type { BreadcrumbItem } from "../../lib/sheet";
+
+interface Props {
+  locale: Locale;
+  items: readonly BreadcrumbItem[];
+}
+
+const { locale, items } = Astro.props;
+const t = useTranslations(locale);
+---
+
+{
+  items.length > 0 && (
+    <nav class="paper-breadcrumb" aria-label={t("breadcrumb.label")}>
+      <ol>
+        {items.map((item, index) => {
+          const isCurrent = index === items.length - 1;
+          return (
+            <li>
+              {isCurrent ? (
+                <span aria-current="page" lang={item.lang}>
+                  {item.label}
+                </span>
+              ) : (
+                <a href={item.href} lang={item.lang}>
+                  {item.label}
+                </a>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  )
+}

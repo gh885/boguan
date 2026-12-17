@@ -6,12 +6,14 @@ import { describe, expect, it } from "bun:test";
 import { checkFts, deletePostFts, upsertPostFts } from "./maintenance/fts";
 import {
   countPosts,
+  indexableTagSlugs,
   latestPosts,
   editionSummaries,
   postYears,
   postsByEdition,
   postsByTag,
   postsByYear,
+  siteFreshness,
   tagBySlug,
 } from "./queries/posts";
 import { searchPosts } from "./queries/search";
@@ -450,5 +452,35 @@ describe("只读查询缓存", () => {
       writer.$client.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("SEO 元数据查询", () => {
+  it("卡片标签自动归并别名去重，siteFreshness 返回各维度精确更新时间", () => {
+    const db = freshDb();
+    const { company, post } = seed(db, {
+      company: "meituan-seo",
+      publishedAt: "2026-05-01T08:00:00.000Z",
+      publishedYear: 2026,
+      firstSeenAt: "2026-05-02T08:00:00.000Z",
+    });
+    const oldTag = db.insert(tags).values({ slug: "jia-gou", name: "架构旧名" }).returning().get();
+    const canonicalTag = db
+      .insert(tags)
+      .values({ slug: "architecture", name: "架构" })
+      .returning()
+      .get();
+    db.insert(postTags).values({ postId: post.id, tagId: oldTag.id }).run();
+    db.insert(postTags).values({ postId: post.id, tagId: canonicalTag.id }).run();
+
+    const { items } = latestPosts(db, { limit: 10 });
+    expect(items[0]?.tags).toEqual([{ slug: "architecture", name: "架构" }]);
+
+    const freshness = siteFreshness(db);
+    expect(freshness.latestActivityAt).toBe("2026-05-02T08:00:00.000Z");
+    expect(freshness.companyLastMod[company.slug]).toBe("2026-05-01T08:00:00.000Z");
+    expect(freshness.tagLastMod.architecture).toBe("2026-05-01T08:00:00.000Z");
+    expect(freshness.yearLastMod[2026]).toBe("2026-05-01T08:00:00.000Z");
+    expect(indexableTagSlugs(db).has("architecture")).toBe(false);
   });
 });

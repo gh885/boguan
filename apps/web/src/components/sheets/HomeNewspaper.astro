@@ -1,5 +1,5 @@
 ---
-import { PostCard, TagCard } from "@boguan/database/web-read";
+import { indexableTagSlugs, openWebDatabase, type CompanyCard, type PostCard, type TagCard } from "@boguan/database/web-read";
 import { tagGroupOf } from "@boguan/domain";
 import {
   formatCount,
@@ -10,7 +10,7 @@ import {
   useTranslations,
   contentLang as contentLangOf,
 } from "../../lib/i18n";
-import { companyDisplayName, contentZhLang } from "../../lib/i18n/company";
+import { companyDisplayName, companyZhLang, contentZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
 import { searchHref, tagGroupLabels } from "../../lib/sheet";
 import { site } from "../../lib/site";
@@ -29,6 +29,7 @@ interface Props {
   items: PostCard[];
   lead?: PostCard;
   topics?: TagCard[];
+  teams?: CompanyCard[];
   page: number;
   totalPages: number;
   editionNumber: number;
@@ -43,6 +44,7 @@ const {
   items,
   lead,
   topics = [],
+  teams = [],
   page,
   totalPages,
   editionNumber,
@@ -53,10 +55,10 @@ const {
 } = Astro.props;
 
 const t = useTranslations(locale);
+const indexableTags = indexableTagSlugs(openWebDatabase());
 const homeHref = localizePath("/", locale);
 const companiesHref = localizePath("/companies", locale);
 const tagsHref = localizePath("/tags", locale);
-const editionsHref = localizePath("/editions", locale);
 const editionNo = formatNumber(locale, editionNumber);
 const editionHref = localizePath(`/edition/${editionNumber}`, locale);
 
@@ -72,7 +74,9 @@ const leadLang = lead ? contentLangOf(lead.lang, locale) : undefined;
 const leadCompanyName = lead
   ? companyDisplayName({ name: lead.companyName, nameEn: lead.companyNameEn }, locale)
   : "";
+const leadCompanyLang = lead ? companyZhLang(locale, lead.companyNameEn) : undefined;
 const leadCompanyHref = lead ? localizePath(`/company/${lead.companySlug}`, locale) : "";
+const leadTags = lead ? lead.tags.filter((tag) => indexableTags.has(tag.slug)) : [];
 
 const groupLabels = tagGroupLabels(t);
 const topicItems = topics.map((topic) => ({
@@ -126,7 +130,7 @@ const topicItems = topics.map((topic) => ({
 						</h2>
 						{lead.summary && <p class="home-summary" lang={leadLang}>{lead.summary}</p>}
 						<p class="home-byline">
-							<a href={leadCompanyHref}>{leadCompanyName}</a>
+							<a href={leadCompanyHref} lang={leadCompanyLang}>{leadCompanyName}</a>
 							{lead.author && <span class="home-dot" lang={leadLang}>{lead.author}</span>}
 							{lead.readingMinutes !== null && (
 								<span class="home-dot">
@@ -142,11 +146,11 @@ const topicItems = topics.map((topic) => ({
 								</span>
 							)}
 						</p>
-						{lead.tags.length > 0 && (
+						{leadTags.length > 0 && (
 							<ul class="home-tags" aria-label={t("card.tags")}>
-								{lead.tags.map((tag) => (
+								{leadTags.map((tag) => (
 									<li>
-										<a href={localizePath(`/tag/${tag.slug}`, locale)} lang={leadLang}>{tag.name}</a>
+										<a href={localizePath(`/tag/${tag.slug}`, locale)} lang={contentZhLang(locale)}>{tag.name}</a>
 									</li>
 								))}
 							</ul>
@@ -202,7 +206,9 @@ const topicItems = topics.map((topic) => ({
 								{ name: post.companyName, nameEn: post.companyNameEn },
 								locale,
 							);
+							const companyLang = companyZhLang(locale, post.companyNameEn);
 							const companyHref = localizePath(`/company/${post.companySlug}`, locale);
+							const primaryTag = post.tags.find((tag) => indexableTags.has(tag.slug));
 							return (
 								<article class="home-item">
 									<h3 lang={contentLang}>
@@ -212,8 +218,8 @@ const topicItems = topics.map((topic) => ({
 										<a href={post.url} data-original-link target="_blank" rel="noopener noreferrer">{post.title}</a>
 									</h3>
 									<p class="home-item-meta">
-										<a href={companyHref}>{companyName}</a>
-                                        {post.tags[0] && <a class="home-dot" href={localizePath(`/tag/${post.tags[0].slug}`, locale)} lang={contentLang}>{post.tags[0].name}</a>}
+										<a href={companyHref} lang={companyLang}>{companyName}</a>
+										{primaryTag && <a class="home-dot" href={localizePath(`/tag/${primaryTag.slug}`, locale)} lang={contentZhLang(locale)}>{primaryTag.name}</a>}
 										{post.readingMinutes !== null && (
 											<span class="home-dot">
 												{t("card.readingTime", { minutes: post.readingMinutes })}
@@ -249,6 +255,28 @@ const topicItems = topics.map((topic) => ({
 			<PaperPager locale={locale} class="home-pagination" pageOf={pageOf} prevHref={prevHref} nextHref={nextHref} />
 		</section>
 
-		<PaperFooter locale={locale} note={issue} />
+		{
+			teams.length > 0 && (
+				<nav class="home-teams" aria-label={t("home.teams")}>
+					<span class="home-teams-label">{t("home.teams")}</span>
+					<ul>
+						{teams.map((company) => (
+							<li>
+								<a
+									href={localizePath(`/company/${company.slug}`, locale)}
+									lang={companyZhLang(locale, company.nameEn)}
+								>
+									<span>{companyDisplayName(company, locale)}</span>
+									<span class="home-teams-count" aria-hidden="true">{company.count}</span>
+								</a>
+							</li>
+						))}
+					</ul>
+					<a class="home-teams-all" href={companiesHref}>{t("nav.viewAllCompanies")} →</a>
+				</nav>
+			)
+		}
+
+		<PaperFooter locale={locale} note={issue} navYearsHref={navYearsHref} />
 	</div>
 </div>
