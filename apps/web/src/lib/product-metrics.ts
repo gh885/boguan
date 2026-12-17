@@ -13,6 +13,13 @@ export type ProductMetric =
   | { event: "view" | "outbound"; surface: DiscoverySurface }
   | { event: "search"; surface: "search"; results: (typeof resultBuckets)[number] };
 
+const AUTOMATED_UA =
+  /(?:bot|spider|crawler)\b|slurp|mediapartners|apis-google|google-inspectiontool|bingpreview|facebookexternalhit|meta-externalagent|headlesschrome|lighthouse|playwright|puppeteer|phantomjs|selenium|webdriver/i;
+
+export function isAutomatedUserAgent(userAgent: string | null | undefined): boolean {
+  return !!userAgent && AUTOMATED_UA.test(userAgent);
+}
+
 export function discoverySurface(pathname: string): DiscoverySurface {
   const path = pathname.replace(/^\/en(?=\/|$)/, "");
   if (path === "/" || path === "" || path.startsWith("/page/")) return "home";

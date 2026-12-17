@@ -7,10 +7,22 @@ describe("parsePublishedAt", () => {
     expect(parsePublishedAt("2026-10-29T10:00:00+08:00")).toBe("2026-10-29T02:00:00.000Z");
   });
 
-  it("无时区的串按源站时区解释（有赞的 `28 Oct 2022`）", () => {
+  it("无时区的串按源站时区解释（有赞的 `28 Oct 2022` 与得物的 `YYYY-MM-DD HH:mm:ss`）", () => {
     expect(parsePublishedAt("28 Oct 2022", "Asia/Shanghai")).toBe("2022-10-27T16:00:00.000Z");
     expect(parsePublishedAt("2022年10月28日 09:30", "Asia/Shanghai")).toBe(
       "2022-10-28T01:30:00.000Z",
+    );
+    expect(parsePublishedAt("2026-11-09 11:15:06", "Asia/Shanghai")).toBe(
+      "2026-11-09T03:15:06.000Z",
+    );
+    expect(parsePublishedAt("2026/11/09 11:15:06", "Asia/Shanghai")).toBe(
+      "2026-11-09T03:15:06.000Z",
+    );
+    expect(parsePublishedAt("2026年11月09日 11:15:06", "Asia/Shanghai")).toBe(
+      "2026-11-09T03:15:06.000Z",
+    );
+    expect(parsePublishedAt("2026-11-09T11:15:06", "Asia/Shanghai")).toBe(
+      "2026-11-09T03:15:06.000Z",
     );
   });
 
