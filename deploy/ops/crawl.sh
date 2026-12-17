@@ -9,6 +9,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 STATUS=ok
+log 'db seed'
+if ! bun apps/ops/src/commands/seed.ts; then
+  STATUS=failed
+  log '种子同步失败：继续尝试抓取，状态交由发布阶段汇总'
+fi
+
 log 'crawl start'
 if ! bun apps/crawler/src/cli.ts --mode=incremental; then
   STATUS=failed

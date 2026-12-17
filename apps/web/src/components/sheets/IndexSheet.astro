@@ -3,11 +3,12 @@ import { PostCard } from "@boguan/database/web-read";
 import { contentLang as contentLangOf, formatDate, localizePath, useTranslations } from "../../lib/i18n";
 import { companyDisplayName } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
-import type {
-	IndexEmptyAction,
-	IndexFacetGroup,
-	IndexRailModule,
-	PaperSection,
+import {
+	isSearchHref,
+	type IndexEmptyAction,
+	type IndexFacetGroup,
+	type IndexRailModule,
+	type PaperSection,
 } from "../../lib/sheet";
 import "../../styles/theme/paper.css";
 import "../../styles/pages/index-sheet.css";
@@ -120,6 +121,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 												item.removeHref ? (
 													<a class:list={["index-facet", { "is-active": item.active }]}
 														href={item.removeHref}
+														rel={isSearchHref(item.removeHref) ? "nofollow" : undefined}
 														aria-label={t("filter.remove", { label: item.label })}
 													>
 														<span lang={item.lang}>{item.label}</span>
@@ -139,7 +141,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 													</span>
 												)
 											) : (
-												<a class="index-facet" href={item.href}>
+												<a class="index-facet" href={item.href} rel={isSearchHref(item.href) ? "nofollow" : undefined}>
 													<span lang={item.lang}>{item.label}</span>
 													{item.count !== undefined && (
 														<span class="index-facetcount">{item.count}</span>
@@ -153,7 +155,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 						))}
 					</div>
 					{clearAllHref && (
-						<a class="index-facetclear" href={clearAllHref}>
+						<a class="index-facetclear" href={clearAllHref} rel={isSearchHref(clearAllHref) ? "nofollow" : undefined}>
 							{clearAllLabel ?? t("filter.clear")}
 						</a>
 					)}
@@ -248,6 +250,7 @@ const pageOf = t("pagination.pageOf", { page, total: totalPages });
 												<a
 													class:list={{ "is-active": link.active }}
 													href={link.href}
+													rel={isSearchHref(link.href) ? "nofollow" : undefined}
 													aria-current={link.active ? "true" : undefined}
 												>
 													<span class="index-rail-link" lang={link.lang}>

@@ -177,6 +177,10 @@ export function searchHref(locale: Locale, params: SearchParams = {}): string {
   return query ? `${path}?${query}` : path;
 }
 
+export function isSearchHref(href: string | undefined): boolean {
+  return !!href && /^\/(?:en\/)?search(?:[/?#]|$)/.test(href);
+}
+
 export type PaperSection = "home" | "companies" | "tags" | "years" | "editions";
 
 export interface IndexFacetItem {

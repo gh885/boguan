@@ -187,7 +187,7 @@ const topicItems = topics.map((topic) => ({
 			<div class="home-latest-head">
 				<h2 id="home-latest-title">{t("home.latestIndex")}</h2>
 				<span class="home-latest-mark">{latestMark}</span>
-				<a class="home-filter" href={searchHref(locale, { has_code: true })}>
+				<a class="home-filter" href={searchHref(locale, { has_code: true })} rel="nofollow">
 					<Icon name="code" size={12} />
 					<span>{t("filter.hasCode")}</span>
 				</a>
