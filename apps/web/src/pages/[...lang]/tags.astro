@@ -1,15 +1,16 @@
 ---
-import { openWebDatabase, postYears, tagIndex } from "@boguan/database/web-read";
-import { groupTags, isIndexableCollection, isTechnologyTag } from "@boguan/domain";
+import { openWebDatabase, postYears, siteFreshness, tagIndex } from "@boguan/database/web-read";
+import { groupTags, isIndexableTag } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import DirectorySheet from "../../components/sheets/DirectorySheet.astro";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import { formatCount, localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
 import { contentZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
+import { tagsMetaDescription } from "../../lib/seo-meta";
+import { tagGroupLabels, toJsonLdBreadcrumbs, yearsNavHref, type BreadcrumbItem } from "../../lib/sheet";
 import { localizedAbsoluteUrl } from "../../lib/site";
 import { collectionJsonLd } from "../../lib/structured-data";
-import { tagGroupLabels, yearsNavHref } from "../../lib/sheet";
 
 export const getStaticPaths = (() => localeRoutes()) satisfies GetStaticPaths;
 
@@ -20,12 +21,17 @@ interface Props {
 const { locale } = Astro.props;
 const t = useTranslations(locale);
 const db = openWebDatabase();
-const tags = tagIndex(db).filter((tag) => isIndexableCollection(tag.count) && isTechnologyTag(tag.slug));
+const tags = tagIndex(db).filter((tag) => isIndexableTag(tag.slug, tag.count));
 const groups = groupTags(tags);
 const years = postYears(db);
+const freshness = siteFreshness(db);
 const navYearsHref = yearsNavHref(years, locale);
 const url = localizedAbsoluteUrl("/tags", locale);
-const description = t("meta.tags.description");
+const description = tagsMetaDescription(t, locale, { tags: tags.length });
+const breadcrumbs: BreadcrumbItem[] = [
+	{ label: t("breadcrumb.home"), href: localizePath("/", locale) },
+	{ label: t("nav.tags"), href: localizePath("/tags", locale) },
+];
 
 const groupLabels = tagGroupLabels(t);
 ---
@@ -38,6 +44,10 @@ const groupLabels = tagGroupLabels(t);
 		name: t("tags.title"),
 		description,
 		url,
+		inLanguage: locale,
+		total: tags.length,
+		dateModified: freshness.latestActivityAt,
+		breadcrumbs: toJsonLdBreadcrumbs(breadcrumbs),
 		items: tags.map((tag) => ({
 			title: tag.name,
 			url: localizedAbsoluteUrl(`/tag/${tag.slug}`, locale),
@@ -51,6 +61,7 @@ const groupLabels = tagGroupLabels(t);
 		title={t("tags.title")}
 		facts={[formatCount(locale, "tags", tags.length)]}
 		description={t("directory.tagsNote")}
+		breadcrumbs={breadcrumbs}
 		navYearsHref={navYearsHref}
 	>
 		{

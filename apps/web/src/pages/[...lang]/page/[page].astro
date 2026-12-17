@@ -1,10 +1,21 @@
 ---
-import { companyCards, countPosts, latestPosts, openWebDatabase, postYears, siteStats, topTags } from "@boguan/database/web-read";
+import {
+	companyCards,
+	countPosts,
+	latestPosts,
+	openWebDatabase,
+	postYears,
+	siteFreshness,
+	siteStats,
+	tagIndex,
+} from "@boguan/database/web-read";
+import { isIndexableTag } from "@boguan/domain";
 import type { GetStaticPaths } from "astro";
 import IndexSheet from "../../../components/sheets/IndexSheet.astro";
 import BaseLayout from "../../../layouts/BaseLayout.astro";
 import { formatCount, localizePath, useTranslations, withPageSuffix } from "../../../lib/i18n";
 import type { Locale } from "../../../lib/i18n/config";
+import { homeMetaDescription, pagedMetaDescription } from "../../../lib/seo-meta";
 import {
 	PAGE_SIZE,
 	companiesRail,
@@ -13,10 +24,11 @@ import {
 	pageOffset,
 	pagePath,
 	pagedRoutes,
-	searchHref,
 	tagsRail,
+	toJsonLdBreadcrumbs,
 	yearsFacetGroup,
 	yearsNavHref,
+	type BreadcrumbItem,
 	type IndexFacetGroup,
 	type IndexRailModule,
 } from "../../../lib/sheet";
@@ -38,10 +50,14 @@ const page = Math.max(2, Number(Astro.params.page));
 
 const db = openWebDatabase();
 const stats = siteStats(db);
-const { items, total } = latestPosts(db, { limit: PAGE_SIZE, offset: pageOffset(page) });
+const freshness = siteFreshness(db);
+const offset = pageOffset(page);
+const { items, total } = latestPosts(db, { limit: PAGE_SIZE, offset });
 const totalPages = pageCount(total);
 const years = postYears(db);
-const hotTags = topTags(db, 8);
+const hotTags = tagIndex(db)
+	.filter((tag) => isIndexableTag(tag.slug, tag.count))
+	.slice(0, 8);
 const companies = companyCards(db).slice(0, 6);
 const navYearsHref = yearsNavHref(years, locale);
 
@@ -60,8 +76,24 @@ const rail: IndexRailModule[] = [
 	}),
 ];
 
-const description = withPageSuffix(t, t("meta.home.description"), page);
-const title = withPageSuffix(t, t("meta.home.title"), page);
+const baseTitle = t("meta.home.title");
+const baseDescription = homeMetaDescription(t, locale, {
+	companies: stats.companies,
+	posts: stats.posts,
+	topics: hotTags.slice(0, 3).map((tag) => tag.name),
+});
+const description = pagedMetaDescription(t, locale, {
+	baseTitle,
+	page,
+	itemTitles: items.map((item) => item.title),
+	fallback: baseDescription,
+});
+const title = withPageSuffix(t, baseTitle, page);
+const currentPath = pagePath("/", page);
+const breadcrumbs: BreadcrumbItem[] = [
+	{ label: t("breadcrumb.home"), href: localizePath("/", locale) },
+	{ label: t("home.page", { page }), href: localizePath(currentPath, locale) },
+];
 
 const prevHref = localizePath(pagePath("/", page - 1), locale);
 const nextHref = page < totalPages ? localizePath(pagePath("/", page + 1), locale) : undefined;
@@ -76,8 +108,13 @@ const nextHref = page < totalPages ? localizePath(pagePath("/", page + 1), local
 	jsonLd={collectionJsonLd({
 		name: title,
 		description,
-		url: localizedAbsoluteUrl(pagePath("/", page), locale),
+		url: localizedAbsoluteUrl(currentPath, locale),
+		inLanguage: locale,
 		items,
+		total,
+		positionOffset: offset,
+		dateModified: freshness.latestActivityAt,
+		breadcrumbs: toJsonLdBreadcrumbs(breadcrumbs),
 	})}
 >
 	<IndexSheet
@@ -85,6 +122,7 @@ const nextHref = page < totalPages ? localizePath(pagePath("/", page + 1), local
 		kicker={t("index.kicker.all")}
 		title={t("index.allTitle")}
 		facts={[formatCount(locale, "articles", stats.posts), t("home.page", { page })]}
+		breadcrumbs={breadcrumbs}
 		posts={items}
 		total={total}
 		page={page}

@@ -371,19 +371,15 @@ select rowid from posts_fts where posts_fts match 'title_tokens : ("缓存")'
 
 1. **详情页不存在**。文章卡片直接外链原文，不在本站复制正文。
 2. **可索引的是列表页**：公司页、标签页、年份页、期页与合订本目录。这些页面承载了"聚合"本身的独特价值——同一主题下跨公司、跨时间的文章集合，或者同一天登了什么稿，是原文页面没有的。**这是本站的 SEO 资产。**
-3. `sitemap.xml` 用 `@astrojs/sitemap` 生成，只收录列表页并带 `hreflang` 互链；搜索页与筛选组合页 `noindex` 且被 `filter` 排除。
-4. 每个页面输出唯一的 `<title>`、`description`、`canonical`、OG 标签。
-5. 列表页输出 `ItemList` / `CollectionPage` 结构化数据。
-6. 外链跳转使用 `rel="noopener"`；如需统计点击，用显式跳转参数而非 `nofollow`。
-7. **薄标签页 `noindex, follow`**：文章数 < 3 的标签页照样生成（老外链不断），但不进 sitemap、
-   也不从 `/tags` 与页脚导航链过去。556 篇语料里 420 个标签有 299 个只有 1 篇，占 sitemap 七成，
-   而只出现在薄标签里、没有别的标签兜底的文章只有 3 篇——门槛几乎不损失可达性。
-   门槛常量在 `@boguan/domain` 的薄标签门槛，页面与 sitemap 用的是同一个。
-8. 多语言页面互相声明：每页输出各语言的 `hreflang` 与 `x-default`，canonical 指自己。见 §9。
-9. 站内 feed（`/rss.xml`、`/en/rss.xml`）只放**标题 + 摘要 + 原文链接**，与页面同一套内容边界（硬性规则 1）；`BaseLayout` 输出 `<link rel="alternate" type="application/rss+xml">`。2026-12 产品改进：共享页脚显示免费的 RSS 入口，提供双语说明页，帮助读者把更新加入阅读器；取消备案期隐藏入口的临时约定，原因是该约定使持续追踪这一核心任务难以完成。
-10. **薄期页 `noindex, follow`**：一期新增 < 3 篇的期页照样生成（期号不能断），但不进 sitemap。
-    日报必然有「今天只来了一篇」的薄日子，这类页面不该占索引位；可索引的是较厚的期与 `/editions`
-    目录。门槛常量在 `packages/domain` 的 `EDITION_MIN_POSTS`，页面与 sitemap 共用。
+3. **规范 URL 唯一性**：除语言根路径 `/`、`/en/` 外，全站统一使用**无结尾斜杠**规范路径（如 `/companies`、`/company/meituan`、`/en/tag/ai`）。HTML `<link rel="canonical">`、`hreflang`、`og:url`、JSON-LD `url`、Sitemap `<loc>`、分页 `rel="prev/next"` 与站内 `<a href>` 共用同一规范化函数，Caddy 将非根路径的尾斜杠请求 301 重定向到规范地址；404 页面不输出 `canonical` / `hreflang`。
+4. **精准 Sitemap**：由 Web 静态端点 `sitemap-index.xml` / `sitemap-0.xml` 从只读库直接生成（替代 `@astrojs/sitemap` 默认集成，以消除尾斜杠分裂、补齐对称 `x-default` hreflang、按实体注入真实 `<lastmod>` 并按层级声明 `changefreq` / `priority`）。只收录高质量可索引入口页（第 1 页），剔除 `/page/[n]` 深度分页、薄标签、非技术组织标签、薄公司、薄期页与 `/search`；分页由 `rel="prev/next"` 与站内链接自然发现。
+5. **动态高信息密度元数据**：每个可索引页面输出唯一的 `<title>`、数据驱动的 `<meta name="description">`（融入真实篇数、公司/标签/年份跨度）、`canonical`、OG/Twitter 标签及 `max-snippet:-1, max-image-preview:large, max-video-preview:-1` 指令。
+6. **完整 Schema.org 知识图谱**：全站通过 `@graph` 输出互相关联的 `Organization`、`WebSite`（含 `SearchAction`）、`BreadcrumbList`、`CollectionPage`（期页同时声明 `PublicationIssue`）与 `ItemList`；列表项嵌入合规元数据构成的 `TechArticle`（标题、≤200 字摘要、作者、发布方、发布时间、关键词、阅读时长、原文链接，严守硬性规则 1 不含正文），分页项 `position` 按页偏移连续编号；公司页关联源站 `Organization`，标签页关联 `DefinedTerm`。
+7. **外链与内链图谱**：外链跳转使用 `rel="noopener"`（公司官网、文章外链统一遵守）；如需统计点击，用显式跳转参数而非 `nofollow`。所有非首页提供可见语义化面包屑；列表条目内联展示已归一化的可索引技术标签（不链向旧别名、薄标签或非技术标签），避免站内 301 链与权重流失；页脚提供全站核心枢纽直达链接。
+8. **薄集合与非技术标签 `noindex, follow`**：文章数 < 3 的标签页、公司页、期页以及非技术组织/活动标签页照样生成（老外链不断），但统一标记 `noindex, follow`、不进 sitemap、不从导航与相关推荐链过去。判定逻辑统一收口于 `@boguan/domain` 的 `isIndexableCollection` / `isIndexableTag`，页面与 sitemap 共用同一事实源。
+9. 多语言页面互相声明：每页输出各语言的 `hreflang` 与 `x-default`，canonical 指自己。见 §9。
+10. **RSS 生态与站内发现**：全站 feed（`/rss.xml`、`/en/rss.xml`）与公司专属 feed（`/company/[slug]/rss.xml`、`/en/company/[slug]/rss.xml`）只放**标题 + 摘要 + 原文链接**（严守硬性规则 1），符合 RSS 2.0 + Atom self-link + Dublin Core 规范；`BaseLayout` 输出 `<link rel="alternate" type="application/rss+xml">`（公司页同时声明公司专属 feed）与 OpenSearch 描述（`/opensearch.xml`、`/en/opensearch.xml`）。共享页脚显示免费的 RSS 入口，提供双语说明页。
+11. **AI 搜索发现（GEO）**：构建时从只读库静态生成 `/llms.txt`，按 `llmstxt.org` 规范提供站点说明、合规边界、技术团队与可索引主题目录索引，不含任何文章正文。
 
 ---
 
@@ -520,7 +516,7 @@ select rowid from posts_fts where posts_fts match 'title_tokens : ("缓存")'
 | 1   | 数据模型 + 管道 | `vpr crawl` 可重复执行且幂等；`vpr db:check` 全绿                 | ✅                                     |
 | 2   | 只读站点        | 四类列表页可访问，i18n 骨架就位                                   | ✅                                     |
 | 3   | 搜索            | 中文两字词可命中，结果相关                                        | ✅（排序待调，见 §13）                 |
-| 4   | SEO             | sitemap、canonical、hreflang 齐全                                 | 大部分（JSON-LD 未做）                 |
+| 4   | SEO             | sitemap、canonical、hreflang、JSON-LD、RSS、GEO 齐全              | ✅                                     |
 | 5   | 上线            | 域名可访问，每日自动更新                                          | ✅ 已上线；运维验收见 deploy/README.md |
 
 > 顺序不能跳：阶段 0 的结论会反过来改 schema（`fixtures` 就改过一次 `adapter` / `timezone` / `title_norm`），先做模型再验证源等于给猜测加索引。

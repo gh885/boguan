@@ -1,18 +1,26 @@
 ---
 import { alternateLinks, localizePath, resolveLocale, useTranslations } from "../lib/i18n";
 import { defaultLocale, locales, ogLocales, type Locale } from "../lib/i18n/config";
-import { site } from "../lib/site";
+import { canonicalPathname, canonicalUrl, localizedAbsoluteUrl, site, siteDisplayName } from "../lib/site";
 import "../styles/theme/tokens.css";
 import "../styles/theme/base.css";
+
+interface FeedLink {
+	title: string;
+	href: string;
+}
 
 interface Props {
 	title: string;
 	description: string;
 	noindex?: boolean;
+	omitCanonical?: boolean;
 	locale?: Locale;
 	alternateLocales?: readonly Locale[];
 	prevHref?: string;
 	nextHref?: string;
+	imageAlt?: string;
+	extraFeeds?: readonly FeedLink[];
 	jsonLd?: Record<string, unknown>;
 }
 
@@ -20,20 +28,33 @@ const {
 	title,
 	description,
 	noindex = false,
+	omitCanonical = false,
 	locale = resolveLocale(Astro.currentLocale),
 	alternateLocales = locales,
 	prevHref,
 	nextHref,
+	imageAlt,
+	extraFeeds = [],
 	jsonLd,
 } = Astro.props;
 
 const t = useTranslations(locale);
-const pageTitle = title.endsWith(site.name) ? title : `${title} · ${site.name}`;
-const pathname = Astro.url.pathname;
-const canonical = new URL(pathname, site.url).href;
-const alternates = alternateLinks(pathname, alternateLocales);
+const brandName = siteDisplayName(locale);
+const pageTitle = title.endsWith(brandName) ? title : `${title} · ${brandName}`;
+const pathname = canonicalPathname(Astro.url.pathname);
+const canonical = canonicalUrl(pathname);
+const alternates = omitCanonical
+	? []
+	: alternateLinks(pathname, alternateLocales).map((alternate) => ({
+			...alternate,
+			href: canonicalUrl(alternate.href),
+		}));
 const xDefault = alternates.find((alternate) => alternate.locale === defaultLocale);
-const robots = noindex ? "noindex, follow" : "index, follow";
+const robots = noindex
+	? "noindex, follow"
+	: "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1";
+const ogImageAlt = imageAlt ?? `${pageTitle} · ${t("meta.ogAlt")}`;
+const openSearchHref = localizedAbsoluteUrl("/opensearch.xml", locale);
 ---
 
 <!doctype html>
@@ -53,40 +74,53 @@ const robots = noindex ? "noindex, follow" : "index, follow";
 		</script>
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="color-scheme" content="light dark" />
+		<meta name="theme-color" content="#efe6d3" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#1a1611" media="(prefers-color-scheme: dark)" />
+		<meta name="format-detection" content="telephone=no" />
 		<title>{pageTitle}</title>
 		<meta name="description" content={description} />
-		<link rel="canonical" href={canonical} />
+		{!omitCanonical && <link rel="canonical" href={canonical} />}
 		{
 			alternates.map((alternate) => (
-				<link
-					rel="alternate"
-					hreflang={alternate.hreflang}
-					href={new URL(alternate.href, site.url).href}
-				/>
+				<link rel="alternate" hreflang={alternate.hreflang} href={alternate.href} />
 			))
 		}
-		{xDefault && (
-			<link rel="alternate" hreflang="x-default" href={new URL(xDefault.href, site.url).href} />
-		)}
+		{xDefault && <link rel="alternate" hreflang="x-default" href={xDefault.href} />}
 		<link
 			rel="alternate"
 			type="application/rss+xml"
 			title={t("feed.title")}
 			href={new URL(localizePath("/rss.xml", locale), site.url).href}
 		/>
-		{prevHref && <link rel="prev" href={new URL(prevHref, site.url).href} />}
-		{nextHref && <link rel="next" href={new URL(nextHref, site.url).href} />}
+		{
+			extraFeeds.map((feed) => (
+				<link
+					rel="alternate"
+					type="application/rss+xml"
+					title={feed.title}
+					href={new URL(feed.href, site.url).href}
+				/>
+			))
+		}
+		<link
+			rel="search"
+			type="application/opensearchdescription+xml"
+			title={t("opensearch.shortName")}
+			href={openSearchHref}
+		/>
+		{prevHref && <link rel="prev" href={canonicalUrl(prevHref)} />}
+		{nextHref && <link rel="next" href={canonicalUrl(nextHref)} />}
 		<meta name="robots" content={robots} />
 		<meta property="og:type" content="website" />
-		<meta property="og:site_name" content={site.name} />
+		<meta property="og:site_name" content={brandName} />
 		<meta property="og:title" content={pageTitle} />
 		<meta property="og:description" content={description} />
-		<meta property="og:url" content={canonical} />
+		{!omitCanonical && <meta property="og:url" content={canonical} />}
 		<meta property="og:image" content={`${site.url}/og.png`} />
 		<meta property="og:image:type" content="image/png" />
 		<meta property="og:image:width" content="1200" />
 		<meta property="og:image:height" content="630" />
-		<meta property="og:image:alt" content={t("meta.ogAlt")} />
+		<meta property="og:image:alt" content={ogImageAlt} />
 		<meta property="og:locale" content={ogLocales[locale]} />
 		{
 			alternates
@@ -99,9 +133,11 @@ const robots = noindex ? "noindex, follow" : "index, follow";
 		<meta name="twitter:title" content={pageTitle} />
 		<meta name="twitter:description" content={description} />
 		<meta name="twitter:image" content={`${site.url}/og.png`} />
-		<meta name="twitter:image:alt" content={t("meta.ogAlt")} />
+		<meta name="twitter:image:alt" content={ogImageAlt} />
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 		<link rel="icon" href="/favicon.ico" />
+		<link rel="apple-touch-icon" href="/favicon.svg" />
+		<link rel="manifest" href="/site.webmanifest" />
 		<meta name="generator" content={Astro.generator} />
 		{jsonLd && (
 			<script
@@ -147,7 +183,6 @@ const robots = noindex ? "noindex, follow" : "index, follow";
 </html>
 
 <style>
-
 	.main {
 		min-height: 100dvh;
 		width: 100%;

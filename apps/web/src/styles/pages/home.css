@@ -512,6 +512,57 @@
   color: var(--home-red);
 }
 
+.home-teams {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.85rem;
+  margin-block-start: 0.75rem;
+  padding-block-start: 0.55rem;
+  border-block-start: 1px solid var(--home-rule-soft);
+  font-size: 0.75rem;
+}
+
+.home-teams-label {
+  color: var(--home-muted);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.08em;
+}
+
+.home-teams ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 0.8rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-teams a {
+  color: var(--home-ink-soft);
+  text-decoration: none;
+  transition: color var(--transition-fast);
+}
+
+.home-teams a:hover {
+  color: var(--home-red);
+}
+
+.home-teams-count {
+  margin-inline-start: 0.2rem;
+  color: var(--home-muted);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-teams-all {
+  margin-inline-start: auto;
+  color: var(--home-muted);
+}
+
 @media (min-width: 981px) {
   .home-sheet {
     display: flex;

@@ -1,7 +1,9 @@
-import { tagGroupOf, isTechnologyTag, type TagGroupId } from "@boguan/domain";
+import { isIndexableTag, tagGroupOf, isTechnologyTag, type TagGroupId } from "@boguan/domain";
 import { localizePath, localeRoutes, useTranslations } from "./i18n";
 import { companyDisplayName, companyZhLang, contentZhLang } from "./i18n/company";
 import type { Locale } from "./i18n/config";
+import { canonicalUrl } from "./site";
+import type { BreadcrumbInput } from "./structured-data";
 
 type Translate = ReturnType<typeof useTranslations>;
 
@@ -70,6 +72,7 @@ export function relatedTags(
 ): TagSummary[] {
   return candidates
     .filter((candidate) => candidate.slug !== slug)
+    .filter((candidate) => isIndexableTag(candidate.slug, candidate.count))
     .filter((candidate) => tagGroupOf(candidate.slug) === tagGroupOf(slug))
     .slice(0, limit);
 }
@@ -203,6 +206,20 @@ export interface IndexRailLink {
   count?: number;
   lang?: string;
   active?: boolean;
+  external?: boolean;
+}
+
+export interface BreadcrumbItem {
+  label: string;
+  href: string;
+  lang?: string;
+}
+
+export function toJsonLdBreadcrumbs(items: readonly BreadcrumbItem[]): BreadcrumbInput[] {
+  return items.map((item) => ({
+    name: item.label,
+    url: canonicalUrl(item.href),
+  }));
 }
 
 export interface IndexRailModule {

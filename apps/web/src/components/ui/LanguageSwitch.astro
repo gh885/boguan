@@ -2,6 +2,7 @@
 import { alternateLinks, useTranslations } from "../../lib/i18n";
 import { localeLabels } from "../../lib/i18n/config";
 import type { Locale } from "../../lib/i18n/config";
+import { canonicalPathname } from "../../lib/site";
 
 interface Props {
 	locale: Locale;
@@ -9,7 +10,7 @@ interface Props {
 
 const { locale } = Astro.props;
 const t = useTranslations(locale);
-const links = alternateLinks(Astro.url.pathname);
+const links = alternateLinks(canonicalPathname(Astro.url.pathname));
 ---
 
 <nav class="language-switch" aria-label={t("nav.language")}>

@@ -1,5 +1,11 @@
 import type { Db } from "../connection";
-import { editionNumber, canonicalTagSlug, canonicalTagName, TAG_MERGES } from "@boguan/domain";
+import {
+  editionNumber,
+  canonicalTagSlug,
+  canonicalTagName,
+  isIndexableTag,
+  TAG_MERGES,
+} from "@boguan/domain";
 
 function tagSlugs(slug: string): string[] {
   const canonical = canonicalTagSlug(slug);
@@ -174,9 +180,15 @@ export function attachPostTags(rows: Omit<PostCard, "tags">[], db: Db): PostCard
     .all(...ids) as { postId: number; slug: string; name: string }[];
 
   const tagsByPost = new Map<number, PostCardTag[]>();
+  const seenByPost = new Map<number, Set<string>>();
   for (const tag of tagRows) {
+    const slug = canonicalTagSlug(tag.slug);
+    const seen = seenByPost.get(tag.postId) ?? new Set<string>();
+    if (seen.has(slug)) continue;
+    seen.add(slug);
+    seenByPost.set(tag.postId, seen);
     const list = tagsByPost.get(tag.postId) ?? [];
-    list.push({ slug: tag.slug, name: tag.name });
+    list.push({ slug, name: canonicalTagName(slug, tag.name) });
     tagsByPost.set(tag.postId, list);
   }
 
@@ -416,24 +428,24 @@ export function tagBySlug(db: Db, slug: string): TagCard | null {
 }
 
 export function companyTopTags(db: Db, companySlug: string, limit = 10): TagCard[] {
-  return memoized(
-    db,
-    `companyTopTags:${JSON.stringify([companySlug, limit])}`,
-    () =>
-      db.$client
-        .prepare(
-          `select t.slug as slug, t.name as name, count(p.id) as count
+  return memoized(db, `companyTopTags:${JSON.stringify([companySlug, limit])}`, () => {
+    const aliases = Object.entries(TAG_MERGES);
+    const canonical = `case t.slug ${aliases.map(() => "when ? then ?").join(" ")} else t.slug end`;
+    const rows = db.$client
+      .prepare(
+        `select ${canonical} as slug, min(t.name) as name, count(distinct p.id) as count
        from post_tags pt
        join tags t on t.id = pt.tag_id
        join posts p on p.id = pt.post_id
        join companies c on c.id = p.company_id
        where ${VISIBLE} and c.slug = ?
-       group by t.id
-       order by count(p.id) desc, t.name asc
+       group by 1
+       order by count desc, name asc
        limit ?`,
-        )
-        .all(companySlug, limit) as TagCard[],
-  );
+      )
+      .all(...aliases.flat(), companySlug, limit) as TagCard[];
+    return rows.map((row) => ({ ...row, name: canonicalTagName(row.slug, row.name) }));
+  });
 }
 
 export function companiesByTag(db: Db, tagSlug: string, limit = 12): CompanyCard[] {
@@ -479,46 +491,27 @@ export function postYearsByFilters(
 }
 
 export function topTags(db: Db, limit = 12): TagCard[] {
-  return memoized(
-    db,
-    `topTags:${limit}`,
-    () =>
-      db.$client
-        .prepare(
-          `select t.slug as slug, t.name as name, x.count as count
-       from (
-         select pt.tag_id as tagId, count(*) as count
-         from post_tags pt
-         join posts p on p.id = pt.post_id
-         where ${VISIBLE}
-         group by pt.tag_id
-       ) x
-       join tags t on t.id = x.tagId
-       order by x.count desc, t.name asc
-       limit ?`,
-        )
-        .all(limit) as TagCard[],
-  );
+  return memoized(db, `topTags:${limit}`, () => tagIndex(db).slice(0, limit));
 }
 
 export function topTagsByYear(db: Db, year: number, limit = 8): TagCard[] {
-  return memoized(
-    db,
-    `topTagsByYear:${JSON.stringify([year, limit])}`,
-    () =>
-      db.$client
-        .prepare(
-          `select t.slug as slug, t.name as name, count(p.id) as count
+  return memoized(db, `topTagsByYear:${JSON.stringify([year, limit])}`, () => {
+    const aliases = Object.entries(TAG_MERGES);
+    const canonical = `case t.slug ${aliases.map(() => "when ? then ?").join(" ")} else t.slug end`;
+    const rows = db.$client
+      .prepare(
+        `select ${canonical} as slug, min(t.name) as name, count(distinct p.id) as count
        from tags t
        join post_tags pt on pt.tag_id = t.id
        join posts p on p.id = pt.post_id
        where ${VISIBLE} and p.published_year = ?
-       group by t.id
-       order by count(p.id) desc, t.name asc
+       group by 1
+       order by count desc, name asc
        limit ?`,
-        )
-        .all(year, limit) as TagCard[],
-  );
+      )
+      .all(...aliases.flat(), year, limit) as TagCard[];
+    return rows.map((row) => ({ ...row, name: canonicalTagName(row.slug, row.name) }));
+  });
 }
 
 export function topCompaniesByYear(db: Db, year: number, limit = 6): CompanyCard[] {
@@ -573,5 +566,86 @@ export function siteStats(db: Db): SiteStats {
         .get() as { n: number }
     ).n;
     return { posts: row.posts, companies: row.companies, tags, years: row.years };
+  });
+}
+
+export interface SiteFreshness {
+  latestActivityAt: string | null;
+  companyLastMod: Record<string, string>;
+  tagLastMod: Record<string, string>;
+  yearLastMod: Record<number, string>;
+}
+
+export function siteFreshness(db: Db): SiteFreshness {
+  return memoized(db, "siteFreshness", () => {
+    const latestRow = db.$client
+      .prepare(
+        `select max(coalesce(p.published_at, p.first_seen_at)) as latestPublished,
+              max(p.first_seen_at) as latestSeen
+       from posts p
+       where ${VISIBLE}`,
+      )
+      .get() as { latestPublished: string | null; latestSeen: string | null };
+    const latestActivityAt =
+      latestRow.latestSeen && latestRow.latestPublished
+        ? latestRow.latestSeen > latestRow.latestPublished
+          ? latestRow.latestSeen
+          : latestRow.latestPublished
+        : (latestRow.latestSeen ?? latestRow.latestPublished ?? null);
+
+    const companyRows = db.$client
+      .prepare(
+        `select c.slug as slug, max(coalesce(p.published_at, p.first_seen_at)) as lastMod
+       from posts p join companies c on c.id = p.company_id
+       where ${VISIBLE}
+       group by c.id`,
+      )
+      .all() as { slug: string; lastMod: string | null }[];
+    const companyLastMod: Record<string, string> = {};
+    for (const row of companyRows) {
+      if (row.lastMod) companyLastMod[row.slug] = row.lastMod;
+    }
+
+    const aliases = Object.entries(TAG_MERGES);
+    const canonical = `case t.slug ${aliases.map(() => "when ? then ?").join(" ")} else t.slug end`;
+    const tagRows = db.$client
+      .prepare(
+        `select ${canonical} as slug, max(coalesce(p.published_at, p.first_seen_at)) as lastMod
+       from tags t
+       join post_tags pt on pt.tag_id = t.id
+       join posts p on p.id = pt.post_id
+       where ${VISIBLE}
+       group by 1`,
+      )
+      .all(...aliases.flat()) as { slug: string; lastMod: string | null }[];
+    const tagLastMod: Record<string, string> = {};
+    for (const row of tagRows) {
+      if (row.lastMod) tagLastMod[row.slug] = row.lastMod;
+    }
+
+    const yearRows = db.$client
+      .prepare(
+        `select p.published_year as year, max(coalesce(p.published_at, p.first_seen_at)) as lastMod
+       from posts p
+       where ${VISIBLE} and p.published_year is not null
+       group by p.published_year`,
+      )
+      .all() as { year: number; lastMod: string | null }[];
+    const yearLastMod: Record<number, string> = {};
+    for (const row of yearRows) {
+      if (row.lastMod) yearLastMod[row.year] = row.lastMod;
+    }
+
+    return { latestActivityAt, companyLastMod, tagLastMod, yearLastMod };
+  });
+}
+
+export function indexableTagSlugs(db: Db): ReadonlySet<string> {
+  return memoized(db, "indexableTagSlugs", () => {
+    const slugs = new Set<string>();
+    for (const tag of tagIndex(db)) {
+      if (isIndexableTag(tag.slug, tag.count)) slugs.add(tag.slug);
+    }
+    return slugs;
   });
 }

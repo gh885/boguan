@@ -50,7 +50,7 @@ export { TAG_MERGES, isTechnologyTag, canonicalTagSlug, canonicalTagName } from 
 
 export { hasCodeInHtml, looksLikeCode, readingMinutes } from "./metrics";
 
-export { isIndexableCollection, MIN_POSTS_FOR_INDEX } from "./indexability";
+export { isIndexableCollection, isIndexableTag, MIN_POSTS_FOR_INDEX } from "./indexability";
 
 export {
   TAG_GROUPS,

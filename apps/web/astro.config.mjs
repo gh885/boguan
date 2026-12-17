@@ -1,7 +1,6 @@
 // @ts-check
-import { editionSummaries, openWebDatabase, tagIndex } from "@boguan/database/web-read";
-import { isIndexableCollection, isTechnologyTag, TAG_MERGES } from "@boguan/domain";
-import sitemap from "@astrojs/sitemap";
+import { openWebDatabase, tagIndex } from "@boguan/database/web-read";
+import { TAG_MERGES } from "@boguan/domain";
 import node from "@astrojs/node";
 import { defineConfig } from "astro/config";
 import { defaultLocale, locales } from "./src/lib/i18n/config";
@@ -11,19 +10,7 @@ const webDb = openWebDatabase();
 
 const allTags = tagIndex(webDb);
 
-const indexableTags = new Set(
-  allTags
-    .filter((tag) => isIndexableCollection(tag.count) && isTechnologyTag(tag.slug))
-    .map((tag) => tag.slug),
-);
-
 const tagBySlugValue = new Map(allTags.map((tag) => [tag.slug, tag]));
-
-const indexableEditions = new Set(
-  editionSummaries(webDb)
-    .filter((row) => isIndexableCollection(row.count))
-    .map((row) => row.number),
-);
 
 const redirects = Object.fromEntries(
   Object.entries(TAG_MERGES).flatMap(([oldSlug, slug]) => {
@@ -57,21 +44,4 @@ export default defineConfig({
       },
     },
   },
-  integrations: [
-    sitemap({
-      i18n: {
-        defaultLocale,
-        locales: Object.fromEntries(locales.map((locale) => [locale, locale])),
-      },
-      filter: (page) => {
-        const path = new URL(page).pathname;
-        if (/(^|\/)404(\.html)?\/?$/.test(path)) return false;
-        if (/(^|\/)search\/?$/.test(path) || path.startsWith("/api/")) return false;
-        const edition = path.match(/\/(?:en\/)?edition\/(\d+)/);
-        if (edition) return indexableEditions.has(Number(edition[1]));
-        const tag = path.match(/\/(?:en\/)?tag\/([^/]+)/);
-        return tag ? indexableTags.has(tag[1]) : true;
-      },
-    }),
-  ],
 });

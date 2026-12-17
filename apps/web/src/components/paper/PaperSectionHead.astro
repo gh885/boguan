@@ -1,6 +1,8 @@
 ---
 import { useTranslations } from "../../lib/i18n";
 import type { Locale } from "../../lib/i18n/config";
+import type { BreadcrumbItem } from "../../lib/sheet";
+import PaperBreadcrumb from "./PaperBreadcrumb.astro";
 
 interface Props {
   locale: Locale;
@@ -11,6 +13,7 @@ interface Props {
   description?: string;
   clearHref?: string;
   clearLabel?: string;
+  breadcrumbs?: readonly BreadcrumbItem[];
 }
 
 const {
@@ -22,11 +25,13 @@ const {
   description,
   clearHref,
   clearLabel,
+  breadcrumbs = [],
 } = Astro.props;
 const t = useTranslations(locale);
 ---
 
 <header class="paper-secthead">
+	{breadcrumbs.length > 0 && <PaperBreadcrumb locale={locale} items={breadcrumbs} />}
 	<p class="paper-kicker">{kicker}</p>
 	<div class="paper-headrow">
 		<h1 class="paper-title" id="paper-title" lang={titleLang}>{title}</h1>

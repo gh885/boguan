@@ -10,7 +10,9 @@ import {
   searchHref,
   tagsRail,
   yearsFacetGroup,
+  type BreadcrumbItem,
   type IndexFacetGroup,
+  type IndexRailLink,
   type IndexRailModule,
 } from "../../lib/sheet";
 import IndexSheet from "../sheets/IndexSheet.astro";
@@ -26,6 +28,7 @@ interface Props {
   totalPages: number;
   prevHref?: string;
   nextHref?: string;
+  breadcrumbs?: readonly BreadcrumbItem[];
   navYearsHref?: string;
 }
 
@@ -40,6 +43,7 @@ const {
   totalPages,
   prevHref,
   nextHref,
+  breadcrumbs = [],
   navYearsHref,
 } = Astro.props;
 const t = useTranslations(locale);
@@ -64,11 +68,22 @@ if (topTags.length > 0) {
   );
 }
 
+const companyLinks: IndexRailLink[] = [];
+if (company.homepage) {
+  companyLinks.push({
+    label: t("index.companyHomepage"),
+    href: company.homepage,
+    external: true,
+  });
+}
+companyLinks.push({
+  label: t("feed.companyLink"),
+  href: localizePath(`/company/${company.slug}/rss.xml`, locale),
+});
+
 rail.push({
   title: t("index.companyLinks"),
-  links: company.homepage
-    ? [{ label: t("index.companyHomepage"), href: company.homepage }]
-    : [],
+  links: companyLinks,
   allHref: localizePath("/companies", locale),
   allLabel: t("nav.viewAllCompanies"),
 });
@@ -81,6 +96,7 @@ rail.push({
 	title={name}
 	titleLang={companyZhLang(locale, company.nameEn)}
 	facts={[formatCount(locale, "articles", total)]}
+	breadcrumbs={breadcrumbs}
 	posts={posts}
 	total={total}
 	page={page}

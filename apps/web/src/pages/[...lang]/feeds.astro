@@ -1,29 +1,82 @@
 ---
 import type { GetStaticPaths } from "astro";
-import { openWebDatabase, postYears } from "@boguan/database/web-read";
+import { companyCards, openWebDatabase, postYears, siteFreshness } from "@boguan/database/web-read";
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import DirectorySheet from "../../components/sheets/DirectorySheet.astro";
-import { localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
+import { formatCount, localizePath, localeRoutes, useTranslations } from "../../lib/i18n";
+import { companyDisplayName, companyZhLang } from "../../lib/i18n/company";
 import type { Locale } from "../../lib/i18n/config";
-import { site } from "../../lib/site";
-import { yearsNavHref } from "../../lib/sheet";
+import { toJsonLdBreadcrumbs, yearsNavHref, type BreadcrumbItem } from "../../lib/sheet";
+import { localizedAbsoluteUrl, site } from "../../lib/site";
+import { feedPageJsonLd } from "../../lib/structured-data";
 
 export const getStaticPaths = (() => localeRoutes()) satisfies GetStaticPaths;
 interface Props { locale: Locale }
 const { locale } = Astro.props;
 const t = useTranslations(locale);
+const db = openWebDatabase();
 const feedHref = localizePath("/rss.xml", locale);
 const feedUrl = new URL(feedHref, site.url).href;
-const navYearsHref = yearsNavHref(postYears(openWebDatabase()), locale);
+const companies = companyCards(db).filter((company) => company.count > 0);
+const freshness = siteFreshness(db);
+const navYearsHref = yearsNavHref(postYears(db), locale);
+const breadcrumbs: BreadcrumbItem[] = [
+  { label: t("breadcrumb.home"), href: localizePath("/", locale) },
+  { label: t("feed.link"), href: localizePath("/feeds", locale) },
+];
 ---
-<BaseLayout locale={locale} title={t("feed.guide.title")} description={t("feed.guide.description")}>
-  <DirectorySheet locale={locale} kicker={t("feed.link")} title={t("feed.guide.title")} description={t("feed.guide.body")} navYearsHref={navYearsHref}>
+<BaseLayout
+  locale={locale}
+  title={t("feed.guide.title")}
+  description={t("feed.guide.description")}
+  jsonLd={feedPageJsonLd({
+    name: t("feed.guide.title"),
+    description: t("feed.guide.description"),
+    url: localizedAbsoluteUrl("/feeds", locale),
+    inLanguage: locale,
+    feedUrl,
+    dateModified: freshness.latestActivityAt,
+    breadcrumbs: toJsonLdBreadcrumbs(breadcrumbs),
+  })}
+>
+  <DirectorySheet
+    locale={locale}
+    kicker={t("feed.link")}
+    title={t("feed.guide.title")}
+    description={t("feed.guide.body")}
+    breadcrumbs={breadcrumbs}
+    navYearsHref={navYearsHref}
+  >
     <section class="feed-guide">
       <label for="feed-address">{t("feed.guide.address")}</label>
       <input id="feed-address" type="url" readonly value={feedUrl} />
       <a href={feedHref}>{t("feed.guide.open")} →</a>
       <p>{t("feed.guide.note")}</p>
     </section>
+
+    {
+      companies.length > 0 && (
+        <section class="directory-group feed-companies">
+          <div class="directory-group-head">
+            <h2>{t("feed.guide.byCompany")}</h2>
+            <span>{formatCount(locale, "companies", companies.length)}</span>
+          </div>
+          <p class="feed-companies-note">{t("feed.guide.byCompanyNote")}</p>
+          <ul class="directory-tags">
+            {companies.map((company) => (
+              <li>
+                <a href={localizePath(`/company/${company.slug}/rss.xml`, locale)}>
+                  <span class="directory-tag-name" lang={companyZhLang(locale, company.nameEn)}>
+                    {companyDisplayName(company, locale)}
+                  </span>
+                  <span class="directory-count" aria-hidden="true">RSS</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )
+    }
   </DirectorySheet>
 </BaseLayout>
 <style>
@@ -47,4 +100,14 @@ const navYearsHref = yearsNavHref(postYears(openWebDatabase()), locale);
 .feed-guide a { color: var(--home-red); }
 .feed-guide p { line-height: var(--leading-normal); }
 .feed-guide input:focus-visible { outline: 2px solid var(--home-red); outline-offset: 2px; }
+.feed-companies {
+  padding-block-start: var(--space-lg);
+  border-block-start: 1px solid var(--home-rule-soft);
+}
+.feed-companies-note {
+  margin: 0 0 var(--space-md);
+  color: var(--home-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+}
 </style>
