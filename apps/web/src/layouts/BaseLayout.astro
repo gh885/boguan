@@ -122,13 +122,16 @@ const robots = noindex ? "noindex, follow" : "index, follow";
 		<script>
 			import { createRumConfig } from "../lib/rum";
 			import { siteHostnames } from "../lib/site";
+			import { isAutomatedUserAgent } from "../lib/product-metrics";
 			import { installProductMetrics } from "../lib/product-metrics-client";
 
 			if (
 				import.meta.env.PROD &&
 				location.protocol === "https:" &&
 				siteHostnames.some((hostname) => hostname === location.hostname) &&
-				navigator.doNotTrack !== "1"
+				navigator.doNotTrack !== "1" &&
+				!navigator.webdriver &&
+				!isAutomatedUserAgent(navigator.userAgent)
 			) {
 				installProductMetrics();
 				Object.assign(window, { __rum: createRumConfig() });

@@ -11,6 +11,8 @@ import { formatCount, localizePath, resolveLocale, useTranslations } from "../..
 
 const locale = resolveLocale(Astro.currentLocale);
 const t = useTranslations(locale);
+Astro.response.headers.set("X-Robots-Tag", "noindex, follow");
+Astro.response.headers.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
 const db = openWebDatabase();
 const params = Astro.url.searchParams;
 
