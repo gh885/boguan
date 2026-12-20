@@ -47,10 +47,10 @@ VP_GIT_HOOKS=0 bun install --cwd "$SRC" --frozen-lockfile
   cd "$SRC"
   node --input-type=module -e "import 'better-sqlite3'; await import('@node-rs/jieba')"
 )
+ln -s src/node_modules "$OUT/node_modules"
 log "build -> $OUT/dist"
 BOGUAN_DB=${BOGUAN_DB:-$APP/data/boguan.db} BOGUAN_OUT_DIR="$OUT/dist" bun run --cwd "$SRC/apps/web" build
 [[ -s $OUT/dist/server/entry.mjs && -s $OUT/dist/client/index.html ]] || { log '构建产物不完整'; exit 1; }
-ln -s src/node_modules "$OUT/node_modules"
 ln -s ../node_modules "$OUT/dist/node_modules"
 printf '%s\n' "$(git rev-parse HEAD)" > "$OUT/dist/REVISION"
 
