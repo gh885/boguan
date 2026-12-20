@@ -2,7 +2,7 @@ import * as Sentry from "@sentry/node";
 import { readFileSync } from "node:fs";
 
 const SENSITIVE_KEY =
-  /(?:^|[_-])(?:user|title|snapshot|body|content|summary|headers?|cookies?|authorization|password|passwd|secret|tokens?|params|query|search|keywords?|credentials?|data|ip_address|email)(?:$|[_-])/i;
+  /(?:^|[_.-])(?:user|title|snapshot|body|content|summary|headers?|cookies?|authorization|password|passwd|secret|tokens?|params|query|search|keywords?|credentials?|data|ip_address|email)(?:$|[_.-])/i;
 
 export function stripUrlSecrets(value: string): string {
   return value
@@ -54,6 +54,23 @@ export function sanitizeSentryEvent(event: Record<string, unknown>): Record<stri
   return result;
 }
 
+export function sanitizeSentrySpan<T>(span: T): T {
+  const clean = sanitizeValue(span, new WeakSet());
+  return clean as T;
+}
+
+export function sanitizeSentryLog<T>(log: T): T {
+  const clean = sanitizeValue(log, new WeakSet());
+  return clean as T;
+}
+
+export function parseSampleRate(value: string | undefined, fallback: number): number {
+  if (value === undefined || value.trim() === "") return fallback;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.min(1, Math.max(0, parsed));
+}
+
 function releaseName(): string | undefined {
   const configured = process.env.BOGUAN_RELEASE ?? process.env.SENTRY_RELEASE;
   if (configured) return configured;
@@ -90,12 +107,16 @@ export function initSentry(): boolean {
       stackFrameVariables: false,
       frameContextLines: 0,
     },
-    tracesSampleRate: 0,
+    tracesSampleRate: parseSampleRate(process.env.SENTRY_TRACES_SAMPLE_RATE, 0.1),
     maxBreadcrumbs: 0,
     includeLocalVariables: false,
     beforeBreadcrumb: () => null,
     beforeSend: (event) =>
       sanitizeSentryEvent(event as unknown as Record<string, unknown>) as unknown as typeof event,
+    beforeSendSpan: (span) =>
+      sanitizeSentrySpan(span as unknown as Record<string, unknown>) as unknown as typeof span,
+    beforeSendLog: (log) =>
+      sanitizeSentryLog(log as unknown as Record<string, unknown>) as unknown as typeof log,
     initialScope: { tags: { service: "boguan-web" } },
   });
   return true;
@@ -107,4 +128,25 @@ export function captureSentryException(error: unknown, extra: Record<string, unk
     for (const [key, value] of Object.entries(extra)) scope.setExtra(key, value);
     Sentry.captureException(error);
   });
+}
+
+export function logSentry(
+  level: "info" | "warn" | "error",
+  message: string,
+  attributes: Record<string, unknown> = {},
+): void {
+  if (!initSentry()) return;
+  Sentry.logger[level](message, attributes);
+}
+
+export async function withSentrySpan<T>(
+  options: {
+    name: string;
+    op: string;
+    attributes?: Record<string, string | number | boolean | undefined>;
+  },
+  callback: () => Promise<T>,
+): Promise<T> {
+  if (!initSentry()) return callback();
+  return Sentry.startSpan(options, callback);
 }

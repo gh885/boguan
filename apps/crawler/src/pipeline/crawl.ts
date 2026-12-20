@@ -7,7 +7,7 @@ import { DatabaseError, NoSourcesError, dbFail } from "../core/errors";
 import { PoliteFetcher } from "../net/fetch";
 import { crawlSource } from "./source-run";
 import { consoleLog, effectLog, selectEnabledSources } from "./shared";
-import { captureSentryException } from "../telemetry/sentry";
+import { captureSentryException, logSentry } from "../telemetry/sentry";
 import {
   emptyReport,
   type CrawlOptions,
@@ -41,21 +41,48 @@ const crawlPlan = Effect.fnUntraced(function* (
     catch: dbFail,
   });
   yield* log(`抓取批次 #${job.id}（${options.mode}，${selected.length} 个源）`);
+  yield* Effect.sync(() =>
+    logSentry("info", "crawl batch started", {
+      job_id: job.id,
+      mode: options.mode,
+      sources: selected.length,
+    }),
+  );
 
   const reports: SourceReport[] = [];
   for (const source of selected) {
     const report = yield* crawlSource(source, options, job.id).pipe(
       Effect.catch((error) =>
         Effect.gen(function* () {
-          yield* Effect.sync(() =>
-            captureSentryException(error, { source: source.slug, mode: options.mode }),
-          );
+          yield* Effect.sync(() => {
+            captureSentryException(error, { source: source.slug, mode: options.mode });
+            logSentry("error", "crawl source crashed", {
+              job_id: job.id,
+              source: source.slug,
+              mode: options.mode,
+            });
+          });
           yield* log(`[${source.slug}] 单源处理崩溃，跳过：${error.message}`);
           return failedReport(source, error.message);
         }),
       ),
     );
     reports.push(report);
+    yield* Effect.sync(() =>
+      logSentry(report.status === "failed" ? "warn" : "info", "crawl source finished", {
+        job_id: job.id,
+        source: source.slug,
+        status: report.status,
+        pages: report.pages,
+        requests: report.requests,
+        inserted: report.inserted,
+        updated: report.updated,
+        unchanged: report.unchanged,
+        failed: report.failed,
+        skipped: report.skipped,
+        rejected: report.rejected,
+      }),
+    );
   }
 
   const totals = reports.reduce(
@@ -105,6 +132,21 @@ const crawlPlan = Effect.fnUntraced(function* (
 
   yield* log(
     `批次 #${job.id} 完成：新增 ${totals.inserted} / 更新 ${totals.updated} / 跳过 ${totals.skipped} / 拒绝 ${totals.rejected} / 重复 ${duplicates} / 失败 ${totals.failed}`,
+  );
+  yield* Effect.sync(() =>
+    logSentry("info", "crawl batch finished", {
+      job_id: job.id,
+      mode: options.mode,
+      status,
+      sources: reports.length,
+      requests: totals.requests,
+      inserted: totals.inserted,
+      updated: totals.updated,
+      skipped: totals.skipped,
+      rejected: totals.rejected,
+      failed: totals.failed,
+      duplicates,
+    }),
   );
   if (totals.inserted + totals.updated > 0) {
     yield* log("数据有变化，重新构建站点即可发布：vpr build");

@@ -64,7 +64,7 @@ sync_sentry_env() {
   if [[ ! -e /etc/boguan/sentry.env ]]; then
     local tmp
     tmp=$(mktemp)
-    printf 'SENTRY_DSN=\n' > "$tmp"
+    printf 'SENTRY_DSN=\nSENTRY_TRACES_SAMPLE_RATE=\n' > "$tmp"
     install -o root -g boguan-ops -m 0640 "$tmp" /etc/boguan/sentry.env
     rm -f -- "$tmp"
   fi

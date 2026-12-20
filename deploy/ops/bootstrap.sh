@@ -59,7 +59,7 @@ if ! sudo test -e /etc/boguan/ops.env; then
 fi
 if ! sudo test -e /etc/boguan/sentry.env; then
   SENTRY_TMP=$(mktemp)
-  printf 'SENTRY_DSN=\n' > "$SENTRY_TMP"
+  printf 'SENTRY_DSN=\nSENTRY_TRACES_SAMPLE_RATE=\n' > "$SENTRY_TMP"
   sudo install -m 640 -o root -g boguan-ops "$SENTRY_TMP" /etc/boguan/sentry.env
   rm -f -- "$SENTRY_TMP"
 fi
