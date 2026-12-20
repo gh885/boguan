@@ -108,18 +108,21 @@ bun apps/ops/src/commands/product-metrics.ts /tmp/boguan-product.log
 
 汇总输出各入口展示/原文点击次数与搜索零结果比例。分桶仅有零、一至十、更多；不采集搜索词，不能据此定位某个具体查询的问题。事件次数受重复点击、机器人、浏览器拦截与丢包影响，不将点击/展示比称为独立用户转化率。日志保留沿用服务器 journald 策略。
 
-## 服务端异常上报
+## 服务端异常、Trace 与结构化日志
 
-Web SSR 与 crawler 使用 Sentry 上报未处理异常，浏览器端 JS 错误仍由阿里云 RUM 负责。`boguan-web.service` 与 `boguan-crawl.service` 通过 `EnvironmentFile=-/etc/boguan/sentry.env` 读取 `SENTRY_DSN`；文件由 `bootstrap.sh`/`install-ops.sh` 首次创建为 `root:boguan-ops 0640` 的空模板，填入项目 DSN 后重启 `boguan-web` 才会生效（crawler 下次定时任务生效）。未配置 DSN 时不初始化 SDK。
+Web SSR 与 crawler 使用 Sentry 上报未处理异常、采样 Trace 与关键结构化日志；浏览器端 JS 错误与 Web Vitals 仍由阿里云 RUM 负责，不接 Sentry 浏览器 SDK。`boguan-web.service` 与 `boguan-crawl.service` 通过 `EnvironmentFile=-/etc/boguan/sentry.env` 读取 `SENTRY_DSN` 与可选的 `SENTRY_TRACES_SAMPLE_RATE`；文件由 `bootstrap.sh`/`install-ops.sh` 首次创建为 `root:boguan-ops 0640` 的空模板，填入项目 DSN 后重启 `boguan-web` 才会生效（crawler 下次定时任务生效）。未配置 DSN 时不初始化 SDK；采样率未配置时 Web 默认 0.1、crawler 默认 1（每日仅一批，默认保留整批 Trace）。
 
 ```bash
 sudoedit /etc/boguan/sentry.env
 # SENTRY_DSN=https://<key>@o<org>.ingest.us.sentry.io/<project>
+# SENTRY_TRACES_SAMPLE_RATE=0.1
 sudo systemctl restart boguan-web
 journalctl -u boguan-web -n 20 --no-pager
 ```
 
-隐私约束与 `docs/ARCHITECTURE.md` 的决策一致：关闭默认 PII、Tracing、Logs、Replay、面包屑与局部变量；发送前移除用户、请求头/Cookie/请求体、标题/正文/摘要/搜索词等敏感字段，并剥离 URL 查询参数与片段。`release` 取 `dist/REVISION`，Sentry 中按 `service` 标签区分 `boguan-web` 与 `boguan-crawler`。不在仓库写入 DSN，也不把正文或搜索词带入事件。
+Sentry 事件在 `environment=production` 下按 `service=boguan-web` / `service=boguan-crawler` 区分；Web SSR 每个请求一个 `http.server` span，crawler 每批次一个 `crawl` 根 span 并带抓取请求的 `http.client` span。日志只发显式结构化事件（抓取批次与单源结果、Web 5xx），不转发全量 journald/console 日志。
+
+隐私约束与 `docs/ARCHITECTURE.md` 的决策一致：关闭默认 PII、Cookie、请求头、请求体、URL query、栈帧变量、Replay、Profiling、局部变量与面包屑；通过 `beforeSend`/`beforeSendSpan`/`beforeSendLog` 移除用户、标题/正文/摘要/搜索词等敏感字段，并剥离 URL 查询参数与片段。`release` 取 `dist/REVISION`。不在仓库写入 DSN，也不把正文或搜索词带入事件。
 
 ## 安装与更新
 

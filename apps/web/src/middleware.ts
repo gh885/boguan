@@ -1,16 +1,33 @@
 import { defineMiddleware } from "astro:middleware";
-import { captureSentryException, initSentry } from "./lib/sentry.server";
+import { captureSentryException, initSentry, logSentry, withSentrySpan } from "./lib/sentry.server";
 
 initSentry();
 
 export const onRequest = defineMiddleware(async (context, next) => {
-  try {
-    return await next();
-  } catch (error) {
-    captureSentryException(error, {
-      route: context.routePattern ?? context.url.pathname,
-      method: context.request.method,
-    });
-    throw error;
-  }
+  const route = context.routePattern ?? context.url.pathname;
+  const method = context.request.method;
+  return withSentrySpan(
+    {
+      name: `${method} ${route}`,
+      op: "http.server",
+      attributes: { "http.request.method": method, "http.route": route },
+    },
+    async () => {
+      try {
+        const response = await next();
+        if (response.status >= 500) {
+          logSentry("error", "web response failed", {
+            method,
+            route,
+            status: response.status,
+          });
+        }
+        return response;
+      } catch (error) {
+        logSentry("error", "web request failed", { method, route, status: 500 });
+        captureSentryException(error, { route, method });
+        throw error;
+      }
+    },
+  );
 });

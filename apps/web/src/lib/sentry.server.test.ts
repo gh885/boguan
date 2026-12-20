@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { sanitizeSentryEvent, stripUrlSecrets } from "./sentry.server";
+import {
+  parseSampleRate,
+  sanitizeSentryEvent,
+  sanitizeSentryLog,
+  sanitizeSentrySpan,
+  stripUrlSecrets,
+} from "./sentry.server";
 
 describe("Sentry 服务端隐私过滤", () => {
   it("剥离 URL 查询与片段，包括站内相对路径", () => {
@@ -55,5 +61,57 @@ describe("Sentry 服务端隐私过滤", () => {
     expect(clean.tags).toEqual({ service: "boguan-web", url: "/search" });
     expect(clean.extra).toEqual({ note: "见 https://example.com/a", count: 3 });
     expect(encoded).toContain("/srv/boguan-app/apps/web/src/pages/search.astro");
+  });
+
+  it("过滤 span 与 log 中的 URL 查询和敏感字段", () => {
+    const span = sanitizeSentrySpan({
+      trace_id: "t",
+      span_id: "s",
+      name: "HTTP GET https://boguan.org.cn/search?q=private-query#x",
+      attributes: {
+        "http.request.method": "GET",
+        "http.url": "https://boguan.org.cn/search?q=private-query#x",
+        "http.route": "/search",
+        "http.query": "q=private-query",
+        "http.request.header.cookie": "session=secret",
+        "http.response.body.text": "private-body",
+        count: 2,
+      },
+    });
+    const encodedSpan = JSON.stringify(span);
+    expect(encodedSpan).not.toMatch(
+      /private-query|private-body|secret|#x|http\.query|header\.cookie/,
+    );
+    expect(span.name).toBe("HTTP GET https://boguan.org.cn/search");
+    expect(span.attributes as unknown).toEqual({
+      "http.request.method": "GET",
+      "http.url": "https://boguan.org.cn/search",
+      "http.route": "/search",
+      count: 2,
+    });
+
+    const log = sanitizeSentryLog({
+      level: "info",
+      message: "crawl finished https://example.com/a?token=secret#part",
+      attributes: {
+        job_id: 7,
+        body: "private-body",
+        search: "private-query",
+        url: "https://example.com/a?token=secret",
+      },
+    });
+    const encodedLog = JSON.stringify(log);
+    expect(encodedLog).not.toMatch(/private-query|private-body|secret|#part/);
+    expect(log.message).toBe("crawl finished https://example.com/a");
+    expect(log.attributes as unknown).toEqual({ job_id: 7, url: "https://example.com/a" });
+  });
+
+  it("解析采样率并限制在 0 到 1", () => {
+    expect(parseSampleRate(undefined, 0.1)).toBe(0.1);
+    expect(parseSampleRate("", 0.1)).toBe(0.1);
+    expect(parseSampleRate("0.05", 0.1)).toBe(0.05);
+    expect(parseSampleRate("oops", 0.1)).toBe(0.1);
+    expect(parseSampleRate("2", 0.1)).toBe(1);
+    expect(parseSampleRate("-1", 0.1)).toBe(0);
   });
 });

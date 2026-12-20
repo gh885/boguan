@@ -3,7 +3,12 @@ import { Effect } from "effect";
 import { inspect } from "./pipeline/inspect";
 import { crawl } from "./pipeline/crawl";
 import type { CrawlMode } from "./core/model";
-import { captureSentryException, flushSentry, initSentry } from "./telemetry/sentry";
+import {
+  captureSentryException,
+  flushSentry,
+  initSentry,
+  withSentrySpan,
+} from "./telemetry/sentry";
 
 initSentry();
 
@@ -38,22 +43,37 @@ if (!Number.isInteger(page) || page < 1) {
   throw new Error("--page 需要正整数");
 }
 
+const command = values["dry-run"] ? "inspect" : "crawl";
+
 try {
-  if (values["dry-run"]) {
-    await Effect.runPromise(inspect({ only: values.source, page }));
-  } else {
-    const report = await Effect.runPromise(
-      crawl({
-        mode: mode satisfies CrawlMode,
-        maxPages: maxPages === 0 ? Number.POSITIVE_INFINITY : maxPages,
-        only: values.source,
-        force: values.force,
-      }),
-    );
-    process.exitCode = report.inserted + report.updated === 0 && report.failed > 0 ? 1 : 0;
-  }
+  await withSentrySpan(
+    {
+      name: command === "inspect" ? "crawl.inspect" : "crawl.batch",
+      op: "crawl",
+      attributes: {
+        command,
+        mode,
+        ...(values.source ? { source: values.source } : {}),
+      },
+    },
+    async () => {
+      if (values["dry-run"]) {
+        await Effect.runPromise(inspect({ only: values.source, page }));
+      } else {
+        const report = await Effect.runPromise(
+          crawl({
+            mode: mode satisfies CrawlMode,
+            maxPages: maxPages === 0 ? Number.POSITIVE_INFINITY : maxPages,
+            only: values.source,
+            force: values.force,
+          }),
+        );
+        process.exitCode = report.inserted + report.updated === 0 && report.failed > 0 ? 1 : 0;
+      }
+    },
+  );
 } catch (error) {
-  captureSentryException(error, { command: values["dry-run"] ? "inspect" : "crawl" });
+  captureSentryException(error, { command });
   throw error;
 } finally {
   await flushSentry();

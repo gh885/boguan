@@ -4,6 +4,7 @@ import { originOf, sameSite } from "@boguan/domain";
 import { eq } from "drizzle-orm";
 import { FetchError, errorMessage, type FailureCategory } from "../core/errors";
 import { RobotsCache, USER_AGENT } from "./robots";
+import { stripUrlSecrets, withSentrySpan } from "../telemetry/sentry";
 
 export interface FetchOptions {
   minIntervalMs?: number;
@@ -229,17 +230,34 @@ export class PoliteFetcher {
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       this.stats.requests += 1;
       try {
-        const response = await fetch(
-          url,
-          method === "POST"
-            ? {
-                method,
-                body,
-                headers,
-                redirect: "follow",
-                signal: AbortSignal.timeout(this.timeoutMs),
-              }
-            : { method, headers, redirect: "follow", signal: AbortSignal.timeout(this.timeoutMs) },
+        const response = await withSentrySpan(
+          {
+            name: `HTTP ${method} ${stripUrlSecrets(url)}`,
+            op: "http.client",
+            attributes: {
+              "http.request.method": method,
+              "url.full": stripUrlSecrets(url),
+              attempt,
+            },
+          },
+          () =>
+            fetch(
+              url,
+              method === "POST"
+                ? {
+                    method,
+                    body,
+                    headers,
+                    redirect: "follow",
+                    signal: AbortSignal.timeout(this.timeoutMs),
+                  }
+                : {
+                    method,
+                    headers,
+                    redirect: "follow",
+                    signal: AbortSignal.timeout(this.timeoutMs),
+                  },
+            ),
         );
 
         const finalUrl = response.url;
