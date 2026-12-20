@@ -10,6 +10,7 @@ Type=oneshot
 User=boguan-crawler
 Group=boguan-crawler
 WorkingDirectory=/srv/boguan-app
+EnvironmentFile=-/etc/boguan/sentry.env
 Environment=HOME=/var/lib/boguan-crawler
 Environment=BOGUAN_CRAWL_STATE=/var/lib/boguan-crawler/last-crawl
 ExecStart=/bin/bash /opt/boguan/ops/crawl.sh

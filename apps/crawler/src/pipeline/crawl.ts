@@ -7,6 +7,7 @@ import { DatabaseError, NoSourcesError, dbFail } from "../core/errors";
 import { PoliteFetcher } from "../net/fetch";
 import { crawlSource } from "./source-run";
 import { consoleLog, effectLog, selectEnabledSources } from "./shared";
+import { captureSentryException } from "../telemetry/sentry";
 import {
   emptyReport,
   type CrawlOptions,
@@ -46,6 +47,9 @@ const crawlPlan = Effect.fnUntraced(function* (
     const report = yield* crawlSource(source, options, job.id).pipe(
       Effect.catch((error) =>
         Effect.gen(function* () {
+          yield* Effect.sync(() =>
+            captureSentryException(error, { source: source.slug, mode: options.mode }),
+          );
           yield* log(`[${source.slug}] 单源处理崩溃，跳过：${error.message}`);
           return failedReport(source, error.message);
         }),

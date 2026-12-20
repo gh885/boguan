@@ -60,6 +60,16 @@ sync_env_example() {
   fi
 }
 
+sync_sentry_env() {
+  if [[ ! -e /etc/boguan/sentry.env ]]; then
+    local tmp
+    tmp=$(mktemp)
+    printf 'SENTRY_DSN=\n' > "$tmp"
+    install -o root -g boguan-ops -m 0640 "$tmp" /etc/boguan/sentry.env
+    rm -f -- "$tmp"
+  fi
+}
+
 if ! cmp -s "$OPS_SRC/bootstrap.sh" "$OPS_DST/bootstrap.sh"; then
   copy_one "$OPS_SRC/bootstrap.sh" "$OPS_DST/bootstrap.sh" 0755
   bash "$OPS_SRC/bootstrap.sh"
@@ -68,3 +78,4 @@ sync_ops_scripts
 sync_systemd
 sync_caddy
 sync_env_example
+sync_sentry_env

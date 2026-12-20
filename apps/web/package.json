@@ -16,6 +16,7 @@
     "@boguan/domain": "workspace:*",
     "@boguan/search": "workspace:*",
     "@node-rs/jieba": "^2.0.4",
+    "@sentry/node": "^11.28.0",
     "astro": "^7.5.0"
   }
 }
