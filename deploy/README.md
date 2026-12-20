@@ -108,6 +108,19 @@ bun apps/ops/src/commands/product-metrics.ts /tmp/boguan-product.log
 
 汇总输出各入口展示/原文点击次数与搜索零结果比例。分桶仅有零、一至十、更多；不采集搜索词，不能据此定位某个具体查询的问题。事件次数受重复点击、机器人、浏览器拦截与丢包影响，不将点击/展示比称为独立用户转化率。日志保留沿用服务器 journald 策略。
 
+## 服务端异常上报
+
+Web SSR 与 crawler 使用 Sentry 上报未处理异常，浏览器端 JS 错误仍由阿里云 RUM 负责。`boguan-web.service` 与 `boguan-crawl.service` 通过 `EnvironmentFile=-/etc/boguan/sentry.env` 读取 `SENTRY_DSN`；文件由 `bootstrap.sh`/`install-ops.sh` 首次创建为 `root:boguan-ops 0640` 的空模板，填入项目 DSN 后重启 `boguan-web` 才会生效（crawler 下次定时任务生效）。未配置 DSN 时不初始化 SDK。
+
+```bash
+sudoedit /etc/boguan/sentry.env
+# SENTRY_DSN=https://<key>@o<org>.ingest.us.sentry.io/<project>
+sudo systemctl restart boguan-web
+journalctl -u boguan-web -n 20 --no-pager
+```
+
+隐私约束与 `docs/ARCHITECTURE.md` 的决策一致：关闭默认 PII、Tracing、Logs、Replay、面包屑与局部变量；发送前移除用户、请求头/Cookie/请求体、标题/正文/摘要/搜索词等敏感字段，并剥离 URL 查询参数与片段。`release` 取 `dist/REVISION`，Sentry 中按 `service` 标签区分 `boguan-web` 与 `boguan-crawler`。不在仓库写入 DSN，也不把正文或搜索词带入事件。
+
 ## 安装与更新
 
 系统依赖：Node 24、Bun 1.4、Caddy、sqlite3、Python 3、util-linux、acl。原生依赖必须在 Linux 上安装。

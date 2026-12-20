@@ -16,6 +16,7 @@ Environment=HOST=127.0.0.1
 Environment=PORT=4321
 Environment=BOGUAN_DB=/srv/boguan-app/data/boguan.db
 Environment=NODE_OPTIONS=--max-old-space-size=256
+EnvironmentFile=-/etc/boguan/sentry.env
 ExecStart=/usr/local/bin/node /srv/boguan-app/dist/server/entry.mjs
 Restart=on-failure
 RestartSec=10

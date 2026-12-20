@@ -3,6 +3,9 @@ import { Effect } from "effect";
 import { inspect } from "./pipeline/inspect";
 import { crawl } from "./pipeline/crawl";
 import type { CrawlMode } from "./core/model";
+import { captureSentryException, flushSentry, initSentry } from "./telemetry/sentry";
+
+initSentry();
 
 const { values } = parseArgs({
   args: process.argv.slice(2),
@@ -35,16 +38,23 @@ if (!Number.isInteger(page) || page < 1) {
   throw new Error("--page 需要正整数");
 }
 
-if (values["dry-run"]) {
-  await Effect.runPromise(inspect({ only: values.source, page }));
-} else {
-  const report = await Effect.runPromise(
-    crawl({
-      mode: mode satisfies CrawlMode,
-      maxPages: maxPages === 0 ? Number.POSITIVE_INFINITY : maxPages,
-      only: values.source,
-      force: values.force,
-    }),
-  );
-  process.exitCode = report.inserted + report.updated === 0 && report.failed > 0 ? 1 : 0;
+try {
+  if (values["dry-run"]) {
+    await Effect.runPromise(inspect({ only: values.source, page }));
+  } else {
+    const report = await Effect.runPromise(
+      crawl({
+        mode: mode satisfies CrawlMode,
+        maxPages: maxPages === 0 ? Number.POSITIVE_INFINITY : maxPages,
+        only: values.source,
+        force: values.force,
+      }),
+    );
+    process.exitCode = report.inserted + report.updated === 0 && report.failed > 0 ? 1 : 0;
+  }
+} catch (error) {
+  captureSentryException(error, { command: values["dry-run"] ? "inspect" : "crawl" });
+  throw error;
+} finally {
+  await flushSentry();
 }

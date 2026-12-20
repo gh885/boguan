@@ -57,6 +57,12 @@ sudo install -d -m 0700 -o boguan-ops -g boguan-ops "$BACKUP_DIR"
 if ! sudo test -e /etc/boguan/ops.env; then
   sudo install -m 640 -o root -g boguan-ops "$DEPLOY_DIR/ops.env.example" /etc/boguan/ops.env
 fi
+if ! sudo test -e /etc/boguan/sentry.env; then
+  SENTRY_TMP=$(mktemp)
+  printf 'SENTRY_DSN=\n' > "$SENTRY_TMP"
+  sudo install -m 640 -o root -g boguan-ops "$SENTRY_TMP" /etc/boguan/sentry.env
+  rm -f -- "$SENTRY_TMP"
+fi
 sudo chown root:boguan-ops /etc/boguan/ops.env
 sudo chmod 0640 /etc/boguan/ops.env
 if sudo test -e /etc/boguan/ossutilconfig; then
