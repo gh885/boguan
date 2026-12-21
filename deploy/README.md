@@ -85,7 +85,9 @@ GitHub Actions 使用下文的专用受限部署密钥，只允许 `deploy <完�
 
 `sshd_config`、包过滤与安全组错了会把人挡在门外，恢复只能走控制台 VNC；这类动作没有「回滚」只有「人工修复」，所以不进白名单。免密规则只能来自 `/etc/sudoers.d/boguan-ops`，不得存在 `ALL=(ALL) NOPASSWD:ALL` 一类通用规则；发现即移出并记录。
 
-部署产物运行在 `$APP/releases/` 下，依赖从仓库根的 `node_modules` 解析（`bunfig.toml` 用 `hoisted` linker，否则原生模块 `@node-rs/jieba` 只落在 `apps/web/node_modules`，release 目录解析不到）。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
+部署产物运行在 `$APP/releases/<版本>/` 下，每版包含独立的 `src/`（含安装好的 `node_modules/`）、`dist/` 与 `node_modules` 软链。`bunfig.toml` 使用 `hoisted` linker，确保原生模块 `@node-rs/jieba` 能在 release 内解析。构建输出目录必须传绝对路径：`bun run --cwd apps/web build` 的工作目录是 `apps/web`，相对的 `BOGUAN_OUT_DIR` 会落到 `apps/web/releases`。
+
+Web 从 `dist` 运行；抓取、`seed`、`check` 等每日任务从当前 `dist` 指向的 release 的 `src/` 执行，与产物使用同一份不可变依赖。人工一次性命令也应从该 `src/` 执行，避免使用仓库根可能过期的共享 `node_modules`。
 
 Web 使用无登录账号 `boguan-web`，`ProtectHome=true`，直接以 `/srv/boguan-app` 为工作目录（应用不再位于任何人的主目录下，无需 bind 视图）。
 正文、`.git`、`.ops`、备份、运维配置不可访问，服务不具有 sudo 权限。SQLite 连接自身也只读。
@@ -130,7 +132,7 @@ Sentry 事件在 `environment=production` 下按 `service=boguan-web` / `service
 `esbuild` 的安装脚本通过仓库的 `trustedDependencies` 显式允许，不在服务器临时改清单。
 
 首次安装：先将经 CI 校验的代码检出到 `/srv/boguan-app`，使用锁文件安装依赖、应用数据库迁移、
-准备数据并完成首构建。迁移和依赖变更是显式发布步骤；不要把它们放进每日任务。
+准备数据并完成首构建。之后依赖清单与兼容迁移随发布自动应用，不需要在服务器人工安装依赖。
 
 ```bash
 cd /srv/boguan-app
@@ -161,7 +163,7 @@ CI 依赖固定到已核验的完整 Action commit SHA，Dependabot 按周/月�
 迁移后由尚在运行的旧 release 完成本地首页与搜索探测，之后新应用构建、切换并通过本地/公网探活。旧应用探测失败时，脚本保留迁移备份，恢复数据库和旧 release，再验证旧服务；任何恢复步骤失败都会明确报 CRITICAL 并保留快照供人工处理。应用失败回滚不等同于迁移回滚。
 
 依赖清单和 workspace 包依赖可随普通发布自动升级：发布脚本从目标 SHA 的 Git archive 创建独立 release 源码副本，在该副本执行 frozen-lockfile 安装，并验证 `better-sqlite3` 与 `@node-rs/jieba` 可在 Linux 原生加载；构建产物、源码和 node_modules 都留在同一版本目录，旧版本依赖不被改写，失败时切回旧 release。只有 release 安装、原生加载、构建和探活全通过才完成切换。不得从共享工作区安装或提前替换当前依赖。
-自动升级依赖后，Web 以 release 内依赖运行；抓取、`check.ts` 等日常命令仍用仓库根的共享 node_modules，直到下一次人工升级执行 `bun install` 对齐锁文件。已安装的旧依赖通常仍能运行新代码；若新代码引入了新依赖，daily 会明确失败并触发告警，按人工升级步骤处理。
+自动升级依赖后，Web 从 release 内 `dist` 运行，抓取、`seed`、`check.ts` 等每日任务从当前 `dist` 指向的 release `src/` 运行，二者共享同一份不可变依赖；新增依赖不再需要在服务器人工执行 `bun install`。部署涉及迁移时，迁移预检与执行也先在目标 SHA 的独立源码副本安装依赖，再用该副本运行 `init.ts`，避免目标代码依赖缺失；预检临时副本在任务结束或失败时删除。
 
 破坏性迁移、未通过安全分类的 SQL、迁移执行机制与数据库启动机制变更仍被策略拒绝（生产版本不变，修正后重新发布）。不得通过提升部署账号通用 sudo 权限来绕过分类。
 
@@ -322,7 +324,7 @@ sudo systemctl restart boguan-web
 bash -c 'source /opt/boguan/ops/lib.sh; wait_ready'
 ```
 
-产物回滚不回滚数据库或 node_modules。破坏性迁移、大版本依赖升级需要独立备份及兼容性方案。
+产物回滚切换 `dist` 后，Web 与每日任务一起跟随该 release 的源码与依赖；数据库不回滚。破坏性迁移、大版本依赖升级需要独立备份及兼容性方案。
 保留旧的静态资源仅在原目录，当前版本切换后旧页面的资源请求可能短暂 404；此方案不是零停机发布。
 
 ## 日志与验证
