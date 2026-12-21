@@ -9,14 +9,14 @@
     "astro": "astro"
   },
   "dependencies": {
-    "@astrojs/node": "^11.2.0",
+    "@astrojs/node": "^11.2.1",
     "@astrojs/rss": "^4.0.20",
-    "@astrojs/sitemap": "^3.7.7",
+    "@astrojs/sitemap": "^3.7.8",
     "@boguan/database": "workspace:*",
     "@boguan/domain": "workspace:*",
     "@boguan/search": "workspace:*",
     "@node-rs/jieba": "^2.0.4",
     "@sentry/node": "^11.28.0",
-    "astro": "^7.5.0"
+    "astro": "^7.5.2"
   }
 }
