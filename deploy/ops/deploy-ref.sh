@@ -82,9 +82,13 @@ if [[ $PREVIOUS == "$TARGET" && -r dist/REVISION && $(<dist/REVISION) == "$TARGE
 fi
 bash "$OPS_DIR/backup.sh"
 SOURCE_CHANGED=0
+MIGRATION_SRC=''
 restore_source_on_exit() {
   local status=$?
   trap - EXIT
+  if [[ -n $MIGRATION_SRC ]]; then
+    rm -rf -- "$MIGRATION_SRC" || true
+  fi
   if (( status != 0 && SOURCE_CHANGED == 1 )); then
     if git checkout --quiet --detach "$PREVIOUS" && git diff --quiet HEAD --; then
       log "源码已恢复到 $PREVIOUS；产物回滚由 publish.sh 校验"
@@ -102,11 +106,18 @@ git checkout --quiet --detach "$TARGET"
 [[ $(git rev-parse HEAD) == "$TARGET" && -z $(git status --porcelain) ]] \
   || { log '检出不完整，拒绝安装配置与发布'; exit 1; }
 git diff --quiet HEAD -- || { log '源码与目标提交不一致，拒绝发布'; exit 1; }
-if git diff --name-only "$PREVIOUS" "$TARGET" -- deploy/ | grep -q .; then
+DEPLOY_CHANGED=$(git diff --name-only "$PREVIOUS" "$TARGET" -- deploy/)
+if [[ -n $DEPLOY_CHANGED ]]; then
   sudo -n /opt/boguan/ops/install-ops.sh
 fi
-if git diff --name-only "$PREVIOUS" "$TARGET" -- packages/database/drizzle/ | grep -q .; then
-  bash "$OPS_DIR/migrate-safe.sh" "${BOGUAN_DB:-$APP/data/boguan.db}"
+MIGRATIONS_CHANGED=$(git diff --name-only "$PREVIOUS" "$TARGET" -- packages/database/drizzle/)
+if [[ -n $MIGRATIONS_CHANGED ]]; then
+  MIGRATION_SRC=$(mktemp -d "$APP/.ops/migration-src-XXXXXX")
+  git archive HEAD | tar -x -C "$MIGRATION_SRC"
+  VP_GIT_HOOKS=0 bun install --cwd "$MIGRATION_SRC" --frozen-lockfile
+  bash "$OPS_DIR/migrate-safe.sh" "${BOGUAN_DB:-$APP/data/boguan.db}" "$MIGRATION_SRC"
+  rm -rf -- "$MIGRATION_SRC"
+  MIGRATION_SRC=''
 fi
 bash "$OPS_DIR/publish.sh" --locked
 [[ $(<dist/REVISION) == "$TARGET" ]] || { log '发布版本不匹配'; exit 1; }

@@ -44,6 +44,7 @@ git() {
 node() { :; }
 bun() {
   if [[ $1 == install ]]; then return 0; fi
+  printf '%s\n' "$*" >> "$APP/.ops/bun-calls"
   if [[ $* == *"apps/web"* && $* == *"build"* ]]; then
     [[ ${SCENARIO:-} != build-fails ]] || return 1
     [[ $BOGUAN_OUT_DIR == /* ]] || { echo "BOGUAN_OUT_DIR 必须是绝对路径：$BOGUAN_OUT_DIR" >&2; return 1; }
@@ -198,6 +199,31 @@ class OpsTests(unittest.TestCase):
         self.assertEqual((self.app / "dist").stat().st_mode & 0o777, 0o755)
         self.assertEqual((self.app / "dist/REVISION").read_text(), "test-revision\n")
         self.assertEqual(len((self.app / ".ops/publish-times").read_text().split()), 1)
+
+    @unittest.skipUnless(shutil.which("sqlite3"), "需要 sqlite3 CLI")
+    def test_crawl_uses_active_release_source_and_dependencies(self):
+        release = self.app / "releases/20260101-000000-active"
+        src = release / "src"
+        (src / "node_modules").mkdir(parents=True)
+        (src / "package.json").write_text("{}\n")
+        (release / "dist").mkdir(parents=True)
+        (self.app / "dist").unlink()
+        (self.app / "dist").symlink_to("releases/20260101-000000-active/dist", target_is_directory=True)
+        result = self.run_script("crawl.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = (self.app / ".ops/bun-calls").read_text().splitlines()
+        self.assertTrue(calls, result.stdout + result.stderr)
+        self.assertTrue(all(str(src) in line for line in calls), calls)
+        self.assertNotIn("当前 release 缺少", result.stdout + result.stderr)
+
+    @unittest.skipUnless(shutil.which("sqlite3"), "需要 sqlite3 CLI")
+    def test_crawl_falls_back_when_active_release_lacks_source(self):
+        result = self.run_script("crawl.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("当前 release 缺少源码与依赖副本", result.stderr)
+        calls = (self.app / ".ops/bun-calls").read_text().splitlines()
+        self.assertTrue(calls)
+        self.assertTrue(all(str(self.app) + "/apps/" in line for line in calls), calls)
 
     def test_publish_preserves_new_assets_when_previous_names_overlap(self):
         assets = self.app / "releases/old/client/_astro"
@@ -429,6 +455,11 @@ export -f systemctl
         for name in ['deploy-ref.sh', 'deploy-policy.py', 'lib.sh']:
             shutil.copy2(OPS / name, ops / name)
         (ops / 'backup.sh').write_text('#!/usr/bin/env bash\necho backup >> "$BOGUAN_APP/.ops/steps"\n')
+        (ops / 'migrate-safe.sh').write_text('''#!/usr/bin/env bash
+set -eu
+[[ -d $2 && -f $2/package.json ]] || exit 1
+printf 'migrate %s %s\\n' "$1" "$2" >> "$BOGUAN_APP/.ops/steps"
+''')
         (ops / 'publish.sh').write_text('''#!/usr/bin/env bash
 set -eu
 echo publish >> "$BOGUAN_APP/.ops/steps"
@@ -464,8 +495,13 @@ git() {
       if [[ $2 == FETCH_HEAD ]]; then printf '%s\n' bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
       elif [[ -e $APP/.ops/current-revision ]]; then cat "$APP/.ops/current-revision"
       else printf '%s\n' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi ;;
+    archive) tar -cf - -C "$APP" package.json ;;
     diff)
       [[ ${SCENARIO:-} != sensitive-change ]] || return 1
+      if [[ ${SCENARIO:-} == migration-change && $* == *--name-only* && $* == *packages/database/drizzle/* ]]; then
+        printf 'packages/database/drizzle/0002_change.sql\n'
+        return 0
+      fi
       [[ ${SCENARIO:-} != checkout-dirty || $* != *--quiet* ]] ;;
     checkout)
       echo "${!#}" >> "$APP/.ops/checkouts"
@@ -523,6 +559,15 @@ export -f git
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(checkouts.read_text().splitlines(), [target])
         self.assertEqual((self.app / 'dist/REVISION').read_text().strip(), target)
+        (self.app / 'dist/REVISION').write_text('stale-before-migration\n')
+        bundle.touch()
+        result = self.run_script(ops / 'deploy-ref.sh', target, scenario='migration-change')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        migration = [line for line in (self.app / '.ops/steps').read_text().splitlines()
+                     if line.startswith('migrate ')]
+        self.assertEqual(len(migration), 1, result.stdout + result.stderr)
+        self.assertIn('migration-src-', migration[0])
+        self.assertEqual(list((self.app / '.ops').glob('migration-src-*')), [])
 
     def test_unconfigured_offsite_does_not_claim_success(self):
         self.env.pop("BOGUAN_OSS_BUCKET", None)

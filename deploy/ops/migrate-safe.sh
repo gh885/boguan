@@ -2,6 +2,7 @@
 set -euo pipefail
 source "$(dirname -- "${BASH_SOURCE[0]}")/lib.sh"
 DB=${1:-${BOGUAN_DB:-$APP/data/boguan.db}}
+SOURCE_DIR=${2:-$APP}
 BACKUP_DIR=${BOGUAN_BACKUP_DIR:-/var/backups/boguan}/pre-migration
 mkdir -p "$APP/.ops" "$BACKUP_DIR"
 chmod 700 "$APP/.ops" "$BACKUP_DIR"
@@ -49,14 +50,14 @@ log "pre-migration backup verified: $BACKUP"
 cp -- "$TEMP_DB" "$STAGE"
 export BOGUAN_DB="$STAGE"
 log 'migration preflight: apply on isolated database copy'
-bun apps/ops/src/commands/init.ts
+bun "$SOURCE_DIR/apps/ops/src/commands/init.ts"
 verify_database "$STAGE"
-bun apps/ops/src/commands/init.ts
+bun "$SOURCE_DIR/apps/ops/src/commands/init.ts"
 verify_database "$STAGE"
 export BOGUAN_DB="$DB"
 log 'migration preflight passed; applying to production database'
 DATABASE_CHANGED=1
-bun apps/ops/src/commands/init.ts
+bun "$SOURCE_DIR/apps/ops/src/commands/init.ts"
 verify_database "$DB"
 if ! probe_site "$LOCAL_URL"; then
   log 'current release is incompatible with migrated database'

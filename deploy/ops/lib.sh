@@ -24,6 +24,19 @@ resolve_app() {
 resolve_app || exit 1
 
 export CRAWL_STATE=${BOGUAN_CRAWL_STATE:-/var/lib/boguan-crawler/last-crawl}
+
+task_source() {
+  local release src
+  if release=$(readlink -f "$APP/dist" 2>/dev/null) \
+    && src=$(dirname -- "$release")/src \
+    && [[ -f $src/package.json && -d $src/node_modules ]]; then
+    printf '%s' "$src"
+    return 0
+  fi
+  log '当前 release 缺少源码与依赖副本，改用工作区依赖' >&2
+  printf '%s' "$APP"
+}
+
 PUBLIC_URL=${BOGUAN_PUBLIC_URL:-https://boguan.org.cn}
 LOCAL_URL=${BOGUAN_LOCAL_URL:-http://127.0.0.1:4321}
 LIST_PATH=${BOGUAN_LIST_PATH:-/companies}
